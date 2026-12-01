@@ -1,0 +1,5 @@
+{
+  "layout:codexy-herdr": {
+    "cmd-shift-s": "mod.open:codexy-schedules"
+  }
+}

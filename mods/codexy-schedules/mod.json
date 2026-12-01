@@ -1,0 +1,22 @@
+{
+  "place": "none",
+  "title": "Schedules",
+  "overlay": {
+    "kind": "popup",
+    "at": {
+      "x": 278,
+      "y": 48
+    },
+    "width": 580,
+    "height": 640
+  },
+  "palette": [
+    {
+      "title": "Codexy: Schedules",
+      "command": "mod.open",
+      "args": {
+        "name": "codexy-schedules"
+      }
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+Codexy Herdr
+
+Derived from Herdr Desktop (https://github.com/herdrdev/herdr-app),
+licensed under Apache License 2.0:
+
+- layouts/codexy-herdr.json modifies Herdr Desktop v0.1.12's main layout.
+- mods/codexy-projects/support.js modifies Herdr Desktop v0.1.12's spaces mod.
+
+Icons styled after Lucide: see licenses/Lucide.txt for the Lucide and
+Feather license notices. Other Herdr interface assets load from the
+user's Herdr installation and are not redistributed in this package.
