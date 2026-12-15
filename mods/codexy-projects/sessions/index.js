@@ -50,7 +50,7 @@ export default class SessionIndex {
     const { here, bindings } = resolveSessions(running, details, this.index?.sessions ?? [], options);
     this.here = here;
     this.sessionOf = Object.fromEntries(Object.entries(this.here).map(([id, address]) => [address, id]));
-    this.checkedSessions = new Map(details.map(k => [k.address,k.pid]));
+    this.checkedSessions = new Map(details.map(k => [k.address, {pid:k.pid, created:k.created_ms, fg:k.foreground?.pid}]));
     if (JSON.stringify(bindings) !== JSON.stringify(options.previous)) setShared(bindingsKey, bindings);
     return missing;
   }
@@ -170,13 +170,18 @@ export default class SessionIndex {
     if (changed) save(c);
   }
   // Only dedicated resume processes, never the shell behind a user-created tab.
+  canRelease(address, id) {
+    const c = config();
+    return this.sessionOf[address] === id && c.picks?.sessions?.[id] && !c.unread?.[id] &&
+      !c.historyPins?.[id] && !this.index?.sessions.find(s => s.id === id)?.pinned;
+  }
   idleSweep(cx, now = Date.now()) {
     const terms = terminals(), list = agents(), current = focused();
     for (const [address] of this.resting) if (!terms.some(k => k.address === address)) this.resting.delete(address);
     for (const k of terms) {
       const a = list.find(a => a.address === k.address), id = managedId(k);
       if (!id) continue;
-      if (this.sessionOf[k.address] !== id || !idleCandidate(k, a, terms, current) || !config().picks?.sessions?.[id] || this.index?.sessions.find(s => s.id === id)?.pinned) {
+      if (!idleCandidate(k, a, terms, current) || !this.canRelease(k.address, id)) {
         this.resting.delete(k.address);
         continue;
       }
@@ -198,7 +203,8 @@ export default class SessionIndex {
           const all = terminals();
           const term = all.find(t => t.address === k.address), agent = agents().find(t => t.address === k.address);
           if (!live.rm || live.pid !== k.pid || live.foreground?.pid !== k.pid || live.turn !== k.turn || managedId(live) !== id || !reporting(live) || live.status?.state !== 'idle'
-              || !term || !idleCandidate(term, agent, all, focused()) || agent.since !== last.since || agent.pane !== a.pane) return;
+              || term?.pid !== k.pid || term.turn !== k.turn || !idleCandidate(term, agent, all, focused())
+              || agent.since !== last.since || agent.pane !== a.pane || !this.canRelease(k.address, id)) return;
           // End only our --rm process. Closing the last pane would prompt to close the entire space.
           await hc(['kill', k.address, '--json']);
           this.indexedAt = 0;
@@ -207,16 +213,25 @@ export default class SessionIndex {
     }
   }
 
+  detach(address) {
+    const id = this.sessionOf[address];
+    delete this.here[id];
+    delete this.running[id];
+    delete this.sessionOf[address];
+  }
   reconcile(c, terms, visible) {
     const bound = {};
-    for (const [id, address] of Object.entries(this.here)) {
-      if (visible.has(address)) continue;
-      delete this.here[id]; delete this.sessionOf[address]; delete this.running[id];
-    }
+    for (const address of Object.values(this.here)) if (!visible.has(address)) this.detach(address);
     for (const k of terms) {
       if (!visible.has(k.address)) continue;
+      const checked = this.checkedSessions?.get(k.address);
+      if (checked && ((k.pid && checked.pid !== k.pid) || (k.created_ms && checked.created !== k.created_ms) ||
+          (checked.fg && k.foreground?.pid && checked.fg !== k.foreground.pid))) {
+        this.detach(k.address);
+        this.checkedSessions.delete(k.address);
+      }
       const launched = managedId(k), known = this.sessionOf[k.address];
-      if (launched && (known || this.checkedSessions?.get(k.address) !== k.pid || !this.checkedSessions?.has(k.address))) {
+      if (launched && (known || !this.checkedSessions?.has(k.address))) {
         const id = known ?? launched;
         bound[k.address] = id;
         this.here[id] = k.address; this.sessionOf[k.address] = id;

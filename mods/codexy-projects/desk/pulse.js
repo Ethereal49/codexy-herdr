@@ -5,7 +5,7 @@ import { RANK } from '../model.mjs';
 export const hour = 3600000;
 
 // The sidebar observes transitions even while the desk shows a terminal.
-// Only agent kinds, timings and states are shared. Tool events stay in Home's memory.
+// Tool events stay in Home's memory.
 export const pulseKey = MOD + '.pulse';
 export function recordPulse(view, agents, terms, now, visible) {
   const byAddress = new Map(agents.map(a => [a.address, a]));
@@ -21,7 +21,9 @@ export function recordPulse(view, agents, terms, now, visible) {
     const source = a?.status ?? (k.reported ? k.status : null) ?? attached ?? k.status;
     const status = source === 'error' ? 'blocked' : RANK[source] ? source : 'idle';
     const kind = saved && view.index?.sessions.find(s => s.id === saved)?.kind;
-    const old = prev[id]?.created === k.created_ms ? prev[id] : undefined;
+    const prior = prev[id];
+    const switched = prior?.sid && saved && prior.sid !== saved;
+    const old = !switched && prior?.created === k.created_ms ? prior : undefined;
     let points = old?.points ?? [], worked = old?.worked;
     const last = points.at(-1), since = a?.since ?? (saved && !k.reported ? null : k.status_ms);
     const turns = k.turn != null && old?.turn != null ? k.turn - old.turn : 0;
@@ -38,8 +40,8 @@ export function recordPulse(view, agents, terms, now, visible) {
       while (points.length > 240 || points[1]?.at < now - hour) points.shift();
       dirty = true;
     }
-    if (kind !== old?.kind || old?.turn !== k.turn) dirty = true;
-    next[id] = { created: k.created_ms, kind, turn:k.turn, worked, points };
+    if (kind !== old?.kind || old?.turn !== k.turn || saved !== old?.sid) dirty = true;
+    next[id] = { created: k.created_ms, kind, sid:saved, turn:k.turn, worked, points };
   }
   view.timeline = next;
   if (dirty || Object.keys(prev).length !== Object.keys(next).length) setShared(pulseKey, next);

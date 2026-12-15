@@ -133,7 +133,7 @@ export default class Sidebar extends Workspaces {
   archiveLive(a) {
     const id = this.sessions.sessionOf[a.address];
     this.archiveSession(id, true);
-    delete this.sessions.here[id]; delete this.sessions.running[id]; delete this.sessions.sessionOf[a.address];
+    this.sessions.detach(a.address);
     // A space can't lose its last pane, and archiving a session shouldn't close the project: a shell stays.
     const space = spaces().find(s => s.tabs.some(k => k.id === a.tab)), tabs = new Set(space?.tabs.map(k => k.id));
     if (space && !panes().some(p => tabs.has(p.tab) && p.pane !== a.pane)) {
@@ -258,7 +258,10 @@ export default class Sidebar extends Workspaces {
   }
   render(cx) {
     // Keep the rows under the pointer stable, even if an agent changes rank mid-drag.
-    if (this.pointer.held && this.snapshot) return this.sidebar(this.snapshot);
+    if (this.pointer.held && this.snapshot) {
+      if (!config().activity && sidebarWidth(layout()) >= 160) return this.sidebar(this.snapshot);
+      this.pointer.endDrag(cx);
+    }
     const t = theme(), now = Date.now(), ordered = this.ordered();
     this.adopt(ordered);
     const c = config();

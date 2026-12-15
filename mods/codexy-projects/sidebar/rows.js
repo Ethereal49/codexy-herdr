@@ -154,7 +154,7 @@ export function sessionLines(view, t, s, session, depth, ctx, hold) {
     .on_click(e => sessionClick(view, e,{title,address},()=>SectionTabs.select(tab.id)))
     .on_mouse_down('right', menu)
     .when(Boolean(hold), el => view.pointer.holds(el, hold))
-    .child(sessionIcon(t, pic, (mine.length || bg || lead?.agent) && HERE))
+    .child(sessionIcon(t, pic, (mine.length || shown || lead?.agent) && HERE))
     .child(div().flex_1().min_w(0).truncate().child(title))
     .when(view.pointer.hovered===hoverKey, el=>el.child(hoverTools(view, tab.id,menu)))
     .when(dot,el=>el.child(dot))
@@ -253,7 +253,7 @@ export function activityRows(view, t, groups, ctx) {
       const family = entry?.subs ?? (pane?.terminal ? subTree(ctx.terms, pane.terminal) : []);
       const subs = family.filter(s => !view.listed.has(s.t.address));
       const own = a?.status ?? status;
-      const presence = past ? elsewhere && ELSEWHERE : (a || own || pane?.program?.agent) && HERE;
+      const presence = past ? elsewhere && ELSEWHERE : (a || view.sessions.sessionOf[pane?.terminal] || pane?.program?.agent) && HERE;
       const detail = past ? (elsewhere ? 'Open elsewhere' : '') : STATUS_WORD[own];
       const tip = [title, tool, project, detail, at ? `${duration(ctx.now - at)} ago` : ''].filter(Boolean).join(' · ');
       const address = a?.address ?? pane?.terminal;
