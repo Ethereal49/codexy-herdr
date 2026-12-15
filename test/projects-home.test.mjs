@@ -228,3 +228,17 @@ test('Home filters top-level project agents and tracks their tools and working i
   view.sessions.timeline = null;
   view.render(cx);
 });
+
+test('Home does not carry time spent in a different conversation across a thread switch', () => {
+  const { env } = workspace();
+  const { recordPulse } = loadMod('codexy-projects/desk/pulse.js',env);
+  const tracker = {states:{},sessionOf:{t1:'first'}};
+  const tick = (status,now) => recordPulse(tracker,[],[{address:'t1',created_ms:1,state:'live',status,reported:true}],now,new Set(['t1']));
+  tick('working',100);
+  tick('idle',1100);
+  assert.equal(tracker.timeline.t1.worked.ms,1000);
+  tracker.sessionOf.t1='second';
+  tick('idle',1200);
+  assert.equal(tracker.timeline.t1.worked,undefined);
+  assert.equal(tracker.timeline.t1.points.length,1);
+});

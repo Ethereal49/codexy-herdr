@@ -205,3 +205,70 @@ test('A restarted tab follows its current thread without reusing its launch iden
   sp[0].tabs=[];ps.length=0;ui.terms=[];ui.list=[];draw();
   assert.equal(state.get(KEY).kept[fix.id].name,undefined,'do not persist an automatic title as a user alias');
 });
+
+test('A known attachment stays open without a status report, in both sidebar views', () => {
+  const { view, ui, cx, flat, byId, presence, toggleActivity } = workspace();
+  view.sessions.setIndex({projects:[], sessions:[{id:'attached',kind:'claude'}], running:{}});
+  ui.terms = [{address:'t2',pid:8,state:'live'}];
+  view.sessions.sessionOf.t2 = 'attached';
+  const check = key => assert.equal(presence(byId(flat(view.render(cx)),key)), 'Open in Herdr',key);
+  check('session-shell');
+  toggleActivity();
+  check('activity-tab-shell');
+});
+
+test('Switching to Activity cancels a drag without committing its drop', () => {
+  const { cx, view, flat, byId, toggleActivity } = workspace();
+  const nodes = flat(view.render(cx));
+  byId(nodes,'project-a').attrs.on_mouse_down[1]({},cx);
+  toggleActivity();
+  assert(byId(flat(view.render(cx)),'activity-list'));
+  assert.equal(view.pointer.held,null);
+});
+
+test('A reused terminal address does not inherit the previous conversation', async () => {
+  const { ui, cx, state, view } = workspace();
+  const term = {address:'t1',state:'live',pid:5,created_ms:10,foreground:{pid:5,argv:['codex']}};
+  ui.terms = [term];
+  view.sessions.setIndex({projects:[], sessions:[{id:'one',kind:'codex'}],running:{one:[5]}});
+  await view.sessions.readRunning({one:[5]});
+  view.render(cx);
+  assert.equal(state.get(KEY+'.sessions').t1,'one');
+  ui.terms = [{...term,pid:7,created_ms:11,foreground:{pid:7,argv:['zsh']}}];
+  view.render(cx);
+  assert.equal(state.get(KEY+'.sessions').t1,undefined);
+  assert.equal(view.sessions.here.one,undefined);
+});
+
+for (const protection of ['historyPins','unread','unread during lookup','removed from import during lookup']) {
+  test('Idle release respects '+protection, async () => {
+    const { ui, cx, view, state, agentOf, ps } = workspace();
+    const k = {address:'t1',pid:42,state:'live',turn:1,reported:true,status:'idle',report:{app:'codex'},
+      name:'saved',argv:['codex','resume','saved'],labels:{[KEY]:'saved'}};
+    ui.terms = [k];
+    ui.list = [agentOf('t1','p1','tab','idle','Saved',ps[0].program,{since:1})];
+    const index = {projects:[],sessions:[{id:'saved',kind:'codex'}],running:{saved:[42]}};
+    const cfg = {...defaults(),picks:{projects:{},sessions:{saved:true}}};
+    if (!protection.includes('during')) cfg[protection] = {saved:true};
+    state.set(KEY,cfg);
+    view.sessions.setIndex(index);
+    view.render(cx);
+    const killed = [], jobs = [];
+    ui.execStub = async () => ({code:0, stdout:JSON.stringify(index)});
+    ui.hcStub = async ([command,id]) => {
+      if (command === 'kill') killed.push(id);
+      if (command === 'read') {
+        if (protection === 'unread during lookup') cfg.unread = {saved:true};
+        if (protection.startsWith('removed')) delete cfg.picks.sessions.saved;
+        state.set(KEY,cfg);
+        return {code:0,stdout:JSON.stringify({complete:true,text:'› '})};
+      }
+      return {code:0,stdout:JSON.stringify({...k,rm:true,foreground:{pid:k.pid},status:{app:'codex',state:'idle'}})};
+    };
+    const clock = {...cx,spawn:fn=>jobs.push(fn(cx))};
+    view.sessions.idleSweep(clock,0);
+    view.sessions.idleSweep(clock,30*60000);
+    await Promise.all(jobs);
+    assert.deepEqual(killed,[]);
+  });
+}
