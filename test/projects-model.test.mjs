@@ -1,3 +1,4 @@
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clearImport, leftOut, pickerGroups, filterPicker, pickerIds, pickerLevels, allPicked,
@@ -18,102 +19,104 @@ import {
 } from '../mods/codexy-projects/sessions/launch.mjs';
 import { projectFeed, looseItems, sectionItems, arrange, activityGroups } from '../mods/codexy-projects/sidebar/tree.mjs';
 const sessionsHere = (...args) => resolveSessions(...args).here;
-const c = defaults(); c.sections.push({ id:'work', name:'Work' }); c.membership.a = 'work';
-assert.equal(sectionFor(c, { id:'a' }), 'work');
-assert.equal(sectionFor(c, { id:'new' }), 'projects');
-assert.equal(sectionFor({ ...c, membership: { a:'missing' } }, { id:'a' }), 'projects');
-const removed = removeSection(c, 'work');
-assert.equal(removed.membership.a, 'projects');
-assert.equal(removed.sections.length, 1);
-const noHome = removeSection(c, 'projects');
-assert.deepEqual(noHome.sections.map(s => s.id), ['work'], 'Projects can go like any other section');
-assert.equal(homeSection(noHome), 'work');
-assert.equal(sectionFor(noHome, { id:'new' }), 'work', 'with it gone, the first section left takes what has no section');
-assert.equal(placeOf({ ...noHome, places:{ '/x':'projects' } }, '/x'), 'work', 'and what was placed in it');
-assert.equal(removeSection(noHome, 'work'), noHome, 'the last section stays: projects need one');
-assert.equal(homeSection(c), 'projects', 'while it exists, Projects is the default');
-assert.equal(sectionFor(JSON.parse(JSON.stringify(c)), {id:'a'}), 'work');
-const space = { folder:'/home', tabs:[{id:'t1'}] };
-assert.equal(projectFolder(space, [{tab:'other',cwd:'/wrong'}, {tab:'t1',cwd:'/repo'}]), '/repo');
-assert.equal(projectFolder(space, []), '/home');
-assert.equal(sessionName({id:'t1',named:true,name:'Fix login'}, []), 'Fix login');
-assert.equal(sessionName({id:'t1',named:false,index:1}, [{tab:'t1',program:{name:'Codex'}}]), 'Codex');
-console.log('Project grouping, fallback, removal, persistence and session labels passed.');
-
-const codex = { tab:'t1', terminal:'t13', program:{ name:'Codex', key:'codex', agent:true, icon:'icons/codex.svg' }, title:'◉ 修复登录问题' };
-const shell = { tab:'t1', terminal:'t14', focused:true, program:{name:'zsh',key:'zsh'}, title:'/repo' };
-assert.equal(sessionName({id:'t1',named:true,name:'Codex'}, [shell,codex]), '修复登录问题');
-assert.equal(sessionName({id:'t1',named:true,name:'我的任务'}, [codex]), '我的任务');
-assert.equal(sessionLead({id:'t1'}, [shell,codex]).program.icon, 'icons/codex.svg');
-assert.equal(sessionName({id:'t1',named:false,index:1}, [shell]), 'zsh');
-console.log('Live titles, custom names and agent-first program icons passed.');
-
-const rows = [{w:{id:'a'},g:{repo:'repo'},tree:null},{w:{id:'child'},g:{repo:'repo'},tree:'└─'}];
-assert.equal(projectSection(c, rows[1], rows), 'work');
-assert.equal(projectSection({...c,membership:{...c.membership,child:'projects'}}, rows[1], rows), 'projects');
-
-// The Agents panel's rules, now carried by the tree.
-assert.equal(agentName({ title:'◉ Fix login', program:{name:'Codex',key:'codex'}, address:'t1' }), 'Fix login');
-assert.equal(agentName({ title:'/repo/path', program:{name:'Codex',key:'codex'}, address:'t1' }), 'Codex');
-assert.equal(agentName({ title:'', address:'t9' }), 't9');
-const agy = { address:'t9', title:'t9', program:{ name:'Antigravity', key:'antigravity' }, sessionTitle:'Review @mentions' };
-assert.equal(agentName(agy), 'Review @mentions', 'an AGY pane in a split or pinned row uses the matched session');
-assert.equal(agentName({...agy, title:'Live name'}), 'Live name');
-assert.equal(agentName({...agy, pane_name:'Custom name'}), 'Custom name');
-const listed = new Map([['p1','working']]);
-assert.equal(kidStatus({address:'k',status:'error'}, listed), 'blocked', 'a sub-agent error counts as blocked');
-assert.equal(kidStatus({address:'k',status:'done'}, listed), 'idle', 'a sub-agent is never done: its parent reports');
-assert.equal(kidStatus({address:'p1',status:'idle'}, listed), 'working', 'agents() wins over the raw word');
-assert.equal(topStatus(['idle','working','done']), 'done');
-assert.equal(topStatus(['working','blocked','done']), 'blocked');
-assert.equal(topStatus([]), null);
-assert.deepEqual([30000, 120000, 7200000, 172800000].map(duration), ['<1m','2m','2h','2d']);
-const family = [
-  {address:'kid',parent:'p',state:'live'},{address:'grand',parent:'kid',state:'live'},
-  {address:'kid2',parent:'p',state:'live'},{address:'gone',parent:'p',state:'finished'},
-];
-assert.deepEqual(subTree(family,'p').map(s => [s.t.address, s.lines.join('')]), [['kid','├'],['grand','│└'],['kid2','└']], 'tree lines, live only');
-
 const tabOf = (id, index = 1) => ({ id, index, named:false, name:String(index) });
 const agent = (address, tab, status, extra = {}) => ({ address, tab, status, space:`s-${tab}`, seq:1, pinned:false, focused:false, ...extra });
 const cfg = { ...defaults(), sections:[{id:'projects',name:'Projects'},{id:'work',name:'Work'}], membership:{w:'work'} };
 const row = (id, tabs, i, tree = null, repo = null) => ({ w:{ id, tabs }, i, tree, g: repo ? { repo } : null });
-const tree = arrange({
-  config: cfg,
-  rows: [row('calm',[tabOf('calm-1')],0), row('hot',[tabOf('hot-1'),tabOf('hot-2',2),tabOf('hot-3',3)],1), row('hot-wt',[tabOf('wt-1')],2,'└─','r'), row('w',[tabOf('w-1')],3)],
-  agents: [
-    agent('a-calm','calm-1','idle'),
-    agent('a1','hot-1','idle'), agent('a2','hot-1','working'),
-    agent('a3','hot-2','idle',{pinned:true}),
-    agent('a4','wt-1','working'),
-    agent('a5','w-1','done'),
-  ],
-  terminals: [{address:'kid',parent:'a1',state:'live',status:'blocked'}],
-  priority: true,
-});
-assert.deepEqual(tree.pinned.map(e => e.a.address), ['a3'], 'pinned agents go to the top');
-const hot = tree.sections[0].projects.find(p => p.row.w.id === 'hot');
-assert.equal(tree.sections[0].projects[0].row.w.id, 'hot', 'priority lifts the urgent project');
-assert.equal(tree.sections[0].projects.at(-1).row.w.id, 'calm');
-assert.deepEqual(hot.sessions.map(s => s.tab.id), ['hot-1','hot-3'], 'a session whose agents are all pinned leaves the project; a shell session stays');
-assert.equal(hot.sessions[0].agents[0].a.address, 'a1', 'a parent takes its most urgent sub-agent\'s rank');
-assert.equal(hot.top, 'blocked', 'rollup includes sub-agents');
-assert.equal(hot.count, 3, 'rollup counts pinned agents too: the project still owns them');
-assert.equal(tree.sections[1].top, 'done');
-assert.deepEqual(tree.byStatus.blocked.map(e => e.a.address), ['a1']);
-assert.deepEqual(tree.byStatus.done.map(e => e.a.address), ['a5']);
-assert.equal(tree.order[0], 'a3', 'agent.next starts at the pinned agents');
-assert.equal(new Set(tree.order).size, tree.order.length, 'no agent twice');
-assert.deepEqual([...tree.order].sort(), ['a-calm','a1','a2','a3','a4','a5'], 'every agent is reachable by agent.next');
-const manual = arrange({ config: cfg, rows:[row('calm',[tabOf('calm-1')],0), row('hot',[tabOf('hot-1')],1)], agents:[agent('x','calm-1','idle'),agent('y','hot-1','blocked')], terminals:[] });
-assert.deepEqual(manual.sections[0].projects.map(p => p.row.w.id), ['calm','hot'], 'manual order stays put');
-const heldDone = arrange({ config: cfg, rows:[row('calm',[tabOf('calm-1')],0)], agents:[agent('x','calm-1','idle')], terminals:[], rank: () => RANK.done });
-assert.deepEqual(heldDone.byStatus.done.map(e => e.a.address), ['x'], 'a viewed done agent keeps Done until left');
-const grouped = arrange({ config: cfg, priority: true, rows:[row('a',[tabOf('a1')],0), row('a-wt',[tabOf('a2')],1,'└─','r'), row('b',[tabOf('b1')],2)], agents:[agent('p','a1','idle'),agent('q','b1','working')], terminals:[] });
-assert.deepEqual(grouped.sections[0].projects.map(p => p.row.w.id), ['b','a','a-wt'], 'a worktree stays under its checkout when projects reorder');
-console.log('Pins, rollups, sub-agent urgency, priority order, held done and agent navigation passed.');
 
-{
+test('Persist project membership and prefer user names over program titles', () => {
+  const c = defaults(); c.sections.push({ id:'work', name:'Work' }); c.membership.a = 'work';
+  assert.equal(sectionFor(c, { id:'a' }), 'work');
+  assert.equal(sectionFor(c, { id:'new' }), 'projects');
+  assert.equal(sectionFor({ ...c, membership: { a:'missing' } }, { id:'a' }), 'projects');
+  const removed = removeSection(c, 'work');
+  assert.equal(removed.membership.a, 'projects');
+  assert.equal(removed.sections.length, 1);
+  const noHome = removeSection(c, 'projects');
+  assert.deepEqual(noHome.sections.map(s => s.id), ['work'], 'Projects can go like any other section');
+  assert.equal(homeSection(noHome), 'work');
+  assert.equal(sectionFor(noHome, { id:'new' }), 'work', 'with it gone, the first section left takes what has no section');
+  assert.equal(placeOf({ ...noHome, places:{ '/x':'projects' } }, '/x'), 'work', 'and what was placed in it');
+  assert.equal(removeSection(noHome, 'work'), noHome, 'the last section stays: projects need one');
+  assert.equal(homeSection(c), 'projects', 'while it exists, Projects is the default');
+  assert.equal(sectionFor(JSON.parse(JSON.stringify(c)), {id:'a'}), 'work');
+  const space = { folder:'/home', tabs:[{id:'t1'}] };
+  assert.equal(projectFolder(space, [{tab:'other',cwd:'/wrong'}, {tab:'t1',cwd:'/repo'}]), '/repo');
+  assert.equal(projectFolder(space, []), '/home');
+  assert.equal(sessionName({id:'t1',named:true,name:'Fix login'}, []), 'Fix login');
+  assert.equal(sessionName({id:'t1',named:false,index:1}, [{tab:'t1',program:{name:'Codex'}}]), 'Codex');
+
+  const codex = { tab:'t1', terminal:'t13', program:{ name:'Codex', key:'codex', agent:true, icon:'icons/codex.svg' }, title:'◉ 修复登录问题' };
+  const shell = { tab:'t1', terminal:'t14', focused:true, program:{name:'zsh',key:'zsh'}, title:'/repo' };
+  assert.equal(sessionName({id:'t1',named:true,name:'Codex'}, [shell,codex]), '修复登录问题');
+  assert.equal(sessionName({id:'t1',named:true,name:'我的任务'}, [codex]), '我的任务');
+  assert.equal(sessionLead({id:'t1'}, [shell,codex]).program.icon, 'icons/codex.svg');
+  assert.equal(sessionName({id:'t1',named:false,index:1}, [shell]), 'zsh');
+
+  const rows = [{w:{id:'a'},g:{repo:'repo'},tree:null},{w:{id:'child'},g:{repo:'repo'},tree:'└─'}];
+  assert.equal(projectSection(c, rows[1], rows), 'work');
+  assert.equal(projectSection({...c,membership:{...c.membership,child:'projects'}}, rows[1], rows), 'projects');
+});
+
+test('Roll up descendants, pins and held completion when ranking sessions', () => {
+  // The Agents panel's rules, now carried by the tree.
+  assert.equal(agentName({ title:'◉ Fix login', program:{name:'Codex',key:'codex'}, address:'t1' }), 'Fix login');
+  assert.equal(agentName({ title:'/repo/path', program:{name:'Codex',key:'codex'}, address:'t1' }), 'Codex');
+  assert.equal(agentName({ title:'', address:'t9' }), 't9');
+  const agy = { address:'t9', title:'t9', program:{ name:'Antigravity', key:'antigravity' }, sessionTitle:'Review @mentions' };
+  assert.equal(agentName(agy), 'Review @mentions', 'an AGY pane in a split or pinned row uses the matched session');
+  assert.equal(agentName({...agy, title:'Live name'}), 'Live name');
+  assert.equal(agentName({...agy, pane_name:'Custom name'}), 'Custom name');
+  const listed = new Map([['p1','working']]);
+  assert.equal(kidStatus({address:'k',status:'error'}, listed), 'blocked', 'a sub-agent error counts as blocked');
+  assert.equal(kidStatus({address:'k',status:'done'}, listed), 'idle', 'a sub-agent is never done: its parent reports');
+  assert.equal(kidStatus({address:'p1',status:'idle'}, listed), 'working', 'agents() wins over the raw word');
+  assert.equal(topStatus(['idle','working','done']), 'done');
+  assert.equal(topStatus(['working','blocked','done']), 'blocked');
+  assert.equal(topStatus([]), null);
+  assert.deepEqual([30000, 120000, 7200000, 172800000].map(duration), ['<1m','2m','2h','2d']);
+  const family = [
+    {address:'kid',parent:'p',state:'live'},{address:'grand',parent:'kid',state:'live'},
+    {address:'kid2',parent:'p',state:'live'},{address:'gone',parent:'p',state:'finished'},
+  ];
+  assert.deepEqual(subTree(family,'p').map(s => [s.t.address, s.lines.join('')]), [['kid','├'],['grand','│└'],['kid2','└']], 'tree lines, live only');
+
+  const tree = arrange({
+    config: cfg,
+    rows: [row('calm',[tabOf('calm-1')],0), row('hot',[tabOf('hot-1'),tabOf('hot-2',2),tabOf('hot-3',3)],1), row('hot-wt',[tabOf('wt-1')],2,'└─','r'), row('w',[tabOf('w-1')],3)],
+    agents: [
+      agent('a-calm','calm-1','idle'),
+      agent('a1','hot-1','idle'), agent('a2','hot-1','working'),
+      agent('a3','hot-2','idle',{pinned:true}),
+      agent('a4','wt-1','working'),
+      agent('a5','w-1','done'),
+    ],
+    terminals: [{address:'kid',parent:'a1',state:'live',status:'blocked'}],
+    priority: true,
+  });
+  assert.deepEqual(tree.pinned.map(e => e.a.address), ['a3'], 'pinned agents go to the top');
+  const hot = tree.sections[0].projects.find(p => p.row.w.id === 'hot');
+  assert.equal(tree.sections[0].projects[0].row.w.id, 'hot', 'priority lifts the urgent project');
+  assert.equal(tree.sections[0].projects.at(-1).row.w.id, 'calm');
+  assert.deepEqual(hot.sessions.map(s => s.tab.id), ['hot-1','hot-3'], 'a session whose agents are all pinned leaves the project; a shell session stays');
+  assert.equal(hot.sessions[0].agents[0].a.address, 'a1', 'a parent takes its most urgent sub-agent\'s rank');
+  assert.equal(hot.top, 'blocked', 'rollup includes sub-agents');
+  assert.equal(hot.count, 3, 'rollup counts pinned agents too: the project still owns them');
+  assert.equal(tree.sections[1].top, 'done');
+  assert.deepEqual(tree.byStatus.blocked.map(e => e.a.address), ['a1']);
+  assert.deepEqual(tree.byStatus.done.map(e => e.a.address), ['a5']);
+  assert.equal(tree.order[0], 'a3', 'agent.next starts at the pinned agents');
+  assert.equal(new Set(tree.order).size, tree.order.length, 'no agent twice');
+  assert.deepEqual([...tree.order].sort(), ['a-calm','a1','a2','a3','a4','a5'], 'every agent is reachable by agent.next');
+  const manual = arrange({ config: cfg, rows:[row('calm',[tabOf('calm-1')],0), row('hot',[tabOf('hot-1')],1)], agents:[agent('x','calm-1','idle'),agent('y','hot-1','blocked')], terminals:[] });
+  assert.deepEqual(manual.sections[0].projects.map(p => p.row.w.id), ['calm','hot'], 'manual order stays put');
+  const heldDone = arrange({ config: cfg, rows:[row('calm',[tabOf('calm-1')],0)], agents:[agent('x','calm-1','idle')], terminals:[], rank: () => RANK.done });
+  assert.deepEqual(heldDone.byStatus.done.map(e => e.a.address), ['x'], 'a viewed done agent keeps Done until left');
+  const grouped = arrange({ config: cfg, priority: true, rows:[row('a',[tabOf('a1')],0), row('a-wt',[tabOf('a2')],1,'└─','r'), row('b',[tabOf('b1')],2)], agents:[agent('p','a1','idle'),agent('q','b1','working')], terminals:[] });
+  assert.deepEqual(grouped.sections[0].projects.map(p => p.row.w.id), ['b','a','a-wt'], 'a worktree stays under its checkout when projects reorder');
+});
+
+test('Activity groups by local day with running agents first', () => {
   const now = +new Date(2026, 2, 9, 0, 15), yesterday = +new Date(2026, 2, 8, 0, 10);
   const history = [
     { id:'old', at:yesterday - 11*60000 }, { id:'midnight', at:now - 15*60000, project:'/a' },
@@ -144,9 +147,9 @@ console.log('Pins, rollups, sub-agent urgency, priority order, held done and age
   ],'running sessions lead their own date group, newest first, without changing Priority');
   running.status = 'idle';
   assert.deepEqual(dates()[1],['Today','w','recent','long'],'stopped sessions return to time order');
-}
+});
 
-{
+test('Launch dedicated resume terminals and protect interactive prompts', () => {
   const id = '12345678-aaaa-4000-8000-123456789012', name = id.replaceAll('-','');
   const session = {id,kind:'agy',cwd:'/some folder',title:'Continue'};
   const cmd = conversationArgs(session,'space','tab');
@@ -185,10 +188,9 @@ console.log('Pins, rollups, sub-agent urgency, priority order, held done and age
   const rowsInActivity = activityGroups(open,{now:Date.now(),ps:[],terminals:[{...k,turn:0}]}).flatMap(g=>g.items);
   assert.equal(rowsInActivity.length,1);
   assert.equal(rowsInActivity[0].at,10,'browsing without sending does not bump activity');
-}
+});
 
-// Codex and Claude: the import, and what the tree does with it.
-{
+test('Merge and filter the import, place history, archive and resolve live owners', () => {
   const LINKS = { '/link': '/real' };
   assert.equal(canon('/link/app/x', LINKS), '/real/app/x', 'a symlinked folder reads as its real path');
   assert.equal(canon('/linked', LINKS), '/linked', 'only whole path parts');
@@ -458,10 +460,9 @@ console.log('Pins, rollups, sub-agent urgency, priority order, held done and age
   assert.deepEqual(folderChoices({ known:nested, open:[], query:'tool' }).map(c => c.name), ['tools','my-tools','inner'], 'the folder named for the query first, since Enter takes the first row');
   assert.deepEqual(folderChoices({ known:nested, open:['/code/tools'], query:'tool' }).map(c => c.name), ['my-tools','inner','tools'], 'open ones still last');
   assert.deepEqual(folderChoices({ known:nested, open:[] }).map(c => c.name), ['inner','my-tools','tools'], 'no query, no reordering');
-  console.log('Import merge, removal, closed projects, history, placement, opening and live matching passed.');
-}
+});
 
-{
+test('Closing a CLI-only tab retains the chosen project and section', () => {
   const config=defaults(), folder='/cli/only', tab='tab', space='space';
   config.sections.push({id:'work',name:'Work'});
   config.imports={source:'work'};
@@ -487,10 +488,9 @@ console.log('Pins, rollups, sub-agent urgency, priority order, held done and age
   assert(filed.folded.projects);
   assert.equal(clearImport(filed).kept,undefined);
   assert.equal(keepClosed({...defaults(),archived:{sessions:{local:true}}},index,closed),false,'never unarchive on native close');
-}
+});
 
-// Dragging: lists keep what was dragged, and new things go last.
-{
+test('Keep the drag order and a valid default section', () => {
   assert.deepEqual(moved(['a','b','c'],'a','c',true),['b','c','a']);
   assert.deepEqual(moved(['a','b','c'],'c','a',false),['c','a','b']);
   assert.deepEqual(moved(['a','b','c'],'b','c',false),['a','b','c'],'before its next one: where it was');
@@ -547,11 +547,9 @@ console.log('Pins, rollups, sub-agent urgency, priority order, held done and age
   assert.deepEqual(applyPicks(imported, index, { sections:{}, projects:{}, sessions:{} }).sections.map(s => s.id),['projects'],'a tree always has a section');
   assert.deepEqual(clearImport(imported).sections.map(s => s.id),['projects']);
   assert.equal(clearImport({ ...imported, filed:{ x:'codex-s' } }).filed,undefined,'removing the import forgets where its sessions were dropped');
-  console.log('Drag order, section items, move indexes, filed sessions and the default section passed.');
-}
+});
 
-// A live session straight in a section: its row leaves the project, its tab stays in the space.
-{
+test('Filing a session moves its row, not the native tab', () => {
   const tabs = [{ id:'t1', index:1, named:false },{ id:'t2', index:2, named:false },{ id:'t3', index:3, named:false }];
   const space = { w:{ id:'w', tabs }, i:0, tree:null, g:null };
   const ag = (address, tab, status) => ({ address, tab, status, space:'w', seq:1, pinned:false, focused:false });
@@ -582,10 +580,9 @@ console.log('Pins, rollups, sub-agent urgency, priority order, held done and age
   assert.deepEqual(looseItems(entry,[]).map(i => i.key),['t2','s1','s2'],'live first until dragged');
   assert.deepEqual(looseItems(entry,['s2','t2','s1']).map(i => i.key),['s2','t2','s1'],'then mixed');
   assert.deepEqual(looseItems({ tabs:[] },[]),[],'nothing yet');
-  console.log('Live sessions filed in a section: rows, counts, agent order, removal and mixed order passed.');
-}
+});
 
-{
+test('The first project page includes active tabs and respects explicit order', () => {
   const tabs = [2, 17, 20].map(at=>({tab:{id:'tab'+at},at}));
   const saved = Array.from({length:12},(_,i)=>({id:'old'+i,at:i,pinned:i===0}));
   const recent = projectFeed(tabs,saved,{at:s=>s.at,order:['old0','old9','tab17']});
@@ -593,4 +590,4 @@ console.log('Pins, rollups, sub-agent urgency, priority order, held done and age
   assert.equal(recent.more,10);
   assert.equal(projectFeed([],saved,{at:s=>s.at}).rows.length,5);
   assert.deepEqual(['study-abroad-web','ThumbGlance','新项目'].map(initials),['SA','TG','新项']);
-}
+});
