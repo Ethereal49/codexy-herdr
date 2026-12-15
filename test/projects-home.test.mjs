@@ -242,3 +242,27 @@ test('Home does not carry time spent in a different conversation across a thread
   assert.equal(tracker.timeline.t1.worked,undefined);
   assert.equal(tracker.timeline.t1.points.length,1);
 });
+
+test('A rejected launch ID cannot repopulate Home with the wrong tool calls', async () => {
+  const { ui, cx, view, state, screen, flat, byId, ps } = workspace();
+  const sid = 'abababab-1111-2222-3333-444444444444';
+  const term = {address:'t1',pid:12,created_ms:400,state:'live',status:'working',reported:true,
+    program:ps[0].program,argv:['codex','resume',sid],labels:{'codex.thread':sid}};
+  ui.terms = [term];
+  view.render(cx);
+  state.set(KEY+'.bindings',{t1:{kind:'codex',pid:12,created_ms:400,sid:null}});
+  ui.inputProps = {mode:'home'};
+  const page = screen();
+  ui.hcStub = async () => ({code:0,stdout:JSON.stringify(term)});
+  ui.execStub = async (_,args) => {
+    const {t1} = JSON.parse(args.at(-1));
+    const entry = t1?.sid === sid ? {sid,events:[{card:'Git',at:5000,name:'Wrong thread'}]} : {};
+    return {code:0,stdout:JSON.stringify({t1:entry})};
+  };
+  const jobs = [];
+  const draw = () => flat(byId(flat(page.render(cx)),'pulse-t1'));
+  assert(draw().includes('—'));
+  page.pollTools({...cx,spawn:fn=>jobs.push(fn(cx))});
+  await Promise.all(jobs);
+  assert(draw().includes('—'),'an unknown current thread should have no call');
+});

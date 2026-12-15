@@ -91,3 +91,19 @@ test('AGY and Pi expose actual structured calls only, with unsupported tools kep
   assert.deepEqual(a.events.map(e=>e.card),['WebSearch','Read']);
   assert.deepEqual(p.events,[{name:'custom_action',card:'Other',at,status:'returned'}]);
 });
+
+test('An open rollout identifies its database thread, not an unrelated ID in the header', t=>{
+  const {write,read,home,env} = fixture(t);
+  const other = 'ab111111-2222-3333-4444-666666666666';
+  const path = write('.codex/sessions/rollout-'+other+'.jsonl',
+    {type:'session_meta',payload:{source:'cli',id:other}},
+    {type:'event_msg',payload:{type:'item_completed',item:{type:'ImageView'}}});
+  execFileSync('python3',['-I','-c',`import sqlite3,sys
+with sqlite3.connect(sys.argv[1]) as db:
+ db.execute('create table threads(id,rollout_path)')
+ db.execute('insert into threads values(?,?)',sys.argv[2:])`,join(home,'.codex/state_5.sqlite'),sid,path],{env});
+  writeFileSync(join(home,'lsof'),'#!/bin/sh\necho p404\necho "n$ROLLOUT"\n',{mode:0o755});
+  env.ROLLOUT = path;
+  env.PATH = home+':'+env.PATH;
+  assert.equal(read({t1:{kind:'codex',pid:404}}).t1.sid,sid);
+});
