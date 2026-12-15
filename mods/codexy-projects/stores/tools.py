@@ -7,11 +7,11 @@ import sqlite3
 import subprocess
 from pathlib import Path
 
-from stores import UUID
-from stores.agy import AGY, agy_sessions
-from stores.claude import CLAUDE, transcript
-from stores.codex import codex_owners, rollout
-from stores.pi import PI
+from . import UUID
+from .agy import AGY, agy_sessions
+from .claude import CLAUDE, transcript
+from .codex import codex_owners, rollout
+from .pi import PI, pi_paths
 
 KINDS = {
     'Read': 'read read_file view_file view_image read_many_files',
@@ -56,7 +56,7 @@ def identify(job):
             ids = {sid for sid, owner in codex_owners(result.stdout) if owner == pid}
         else:
             paths = (Path(line[1:]) for line in result.stdout.splitlines() if line.startswith('n/'))
-            ids = {p.stem[-36:] for p in paths if p.is_relative_to(PI) and p.suffix == '.jsonl'}
+            ids = {p.stem[-36:] for p in paths if p.is_relative_to(PI) and p.match('*_*.jsonl')}
         if len(ids) == 1:
             return ids.pop()
 
@@ -73,9 +73,8 @@ def source(kind, sid):
         if path:
             return Path(path)
     elif kind == 'pi':
-        paths = {p.resolve() for p in Path(PI).glob('*/*' + sid + '.jsonl')}
-        if len(paths) == 1:
-            return paths.pop()
+        for _, path in pi_paths(sid):
+            return Path(path)
 
 
 def timestamp(value):

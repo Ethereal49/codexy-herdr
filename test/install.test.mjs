@@ -44,7 +44,7 @@ test('installs the complete layout beside existing settings and is safe to repea
   assert.equal(panel.children[0].children.find(b=>b.id==='files').content.mod,'codexy-files');
   for (const name of ['preview.py','external.svg','mod.json']) assert(existsSync(join(app,'mods','codexy-files',name)));
   const projects = join(app, 'mods', 'codexy-projects');
-  for (const name of ['desk/home.js','desk/inbox.js','desk/inbox.py','importer.py','desk/tool_feed.py','desk/tabs.js',
+  for (const name of ['desk/home.js','desk/inbox.js','desk/inbox.py','importer.py','stores/tools.py','desk/tabs.js',
     'sidebar/view.js','dialogs/conversation.js','sessions/identity.mjs','assets/home.svg']) {
     assert(existsSync(join(projects,name)), name);
   }

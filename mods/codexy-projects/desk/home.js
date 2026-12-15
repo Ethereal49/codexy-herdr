@@ -3,7 +3,7 @@ import { v_flex, h_flex, InputState, Input, ScrollHandle } from 'gpui-base';
 import { agents, terminals, exec, appHome, theme, run, shared, settings } from 'herdr';
 import { MOD, KEY, SCHEDULES } from '../profile.mjs';
 import { sessionName, agentName, RANK } from '../model.mjs';
-import { requestedId, agentKind } from '../sessions/identity.mjs';
+import { requestedId, agentKind, boundId } from '../sessions/identity.mjs';
 import { config } from '../preferences.js';
 import { icon, programIcon, toolButton } from '../widgets.js';
 import { newSession, openPreview } from '../dialogs/open.js';
@@ -145,9 +145,8 @@ export default class Home {
       const provider = agentKind(a?.app ?? program?.key) ?? kind;
       let events = [];
       const link = bindings[address];
-      const checked = link && k && link.kind === provider && link.pid === k.pid && link.created_ms === created;
-      const sid = checked ? link.sid : sessions[address];
-      if (k && provider && !address.includes('/') && (!checked || sid)) {
+      const sid = link ? boundId(k, provider, link) : sessions[address];
+      if (k && provider && !address.includes('/') && (!link || sid)) {
         const status = points.at(-1).status, working = status === 'working';
         const source = [created, provider, sid ?? k.labels?.['codex.thread']].join(':');
         const key = [source, k.turn, status].join(':');

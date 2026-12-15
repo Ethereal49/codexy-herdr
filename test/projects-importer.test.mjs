@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const script = join(dirname(fileURLToPath(import.meta.url)), '../mods/codexy-projects/importer.py');
 // Not the system temp folder: sessions there count as scratch.
-const home = realpathSync(mkdtempSync(join(homedir(), 'Library/Caches/herdr-importer-test-')));
+const home = realpathSync(mkdtempSync(join(homedir(), '.herdr-importer-test-')));
 const codex = join(home, 'codex'), claude = join(home, 'claude'), work = join(home, 'work');
 const folder = name => { const p = join(work, name); mkdirSync(p, { recursive: true }); return p; };
 const [app, api, side, nested] = ['app', 'api', 'side', 'app/packages/ui'].map(folder);

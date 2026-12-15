@@ -78,7 +78,7 @@ if __name__ == '__main__':
     elif len(args) == 3 and args[0] == 'preview':
         result = preview(*args[1:])
     elif len(args) == 2 and args[0] == 'tools':
-        from desk.tool_feed import read_tools
+        from stores.tools import read_tools
         result = read_tools(json.loads(args[1]))
     elif args[:1] == ['agy-titles']:
         result = agy_titles(args[1:])

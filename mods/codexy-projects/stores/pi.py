@@ -37,16 +37,19 @@ def pi_owners():
             continue
 
 
-def pi_files(sid='*'):
+def pi_paths(sid):
     paths = collections.defaultdict(set)
     for path in sorted(glob.glob(os.path.join(glob.escape(PI), '*', '*_' + sid + '.jsonl'))):
         key = path.rsplit('_', 1)[1][:-6]
         if re.fullmatch(UUID, key):
             paths[key].add(os.path.realpath(path))
     for key, files in paths.items():
-        if len(files) != 1:
-            continue
-        path = files.pop()
+        if len(files) == 1:
+            yield key, files.pop()
+
+
+def pi_files(sid='*'):
+    for key, path in pi_paths(sid):
         try:
             with open(path, 'rb') as f:
                 header = json.loads(f.readline(TAIL))

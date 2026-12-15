@@ -4,6 +4,11 @@ export const resumeFlag = { agy:'--conversation', claude:'--resume', codex:'resu
 export const agentKind = name => name === 'antigravity' ? 'agy' : name === 'claude-code' ? 'claude'
   : Object.hasOwn(resumeFlag, name) ? name : null;
 
+export function boundId(k, kind, link) {
+  return link && k?.pid && k.created_ms && link.kind === kind && link.pid === k.pid &&
+    link.created_ms === k.created_ms && (!k.foreground?.pid || link.fg === k.foreground.pid) ? link.sid : null;
+}
+
 export function terminalKind(k) {
   const fg = k.foreground;
   const [exe, script] = (fg?.argv ?? k.argv ?? []).slice(0, 2).map(word => word.split('/').pop());
@@ -56,8 +61,7 @@ export function resolveSessions(running, terminals, sessions, { links, previous 
     const kind = terminalKind(k), fg = k.foreground?.pid, pid = fg ?? k.pid;
     if (!kind && (k.foreground?.name || k.foreground?.argv?.length || k.argv?.length)) continue;
     const old = previous[k.address], folder = canon(k.foreground?.cwd || k.cwd, links);
-    const prior = k.pid && k.created_ms && old?.kind === kind && old.pid === k.pid && old.created_ms === k.created_ms &&
-      (!fg || old.fg === fg) && old.sid;
+    const prior = boundId(k, kind, old);
     const requested = kind && requestedId(k, kind, sessions);
     const title = kind === 'codex' ? threadTitle(k.title) : '', prefix = title.replace(/(\.\.\.|…)$/, '');
     const titled = title && titleMatch(k, folder, sessions, running, title, prefix);

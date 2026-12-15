@@ -105,6 +105,7 @@ with sqlite3.connect(sys.argv[1]) as db:
   writeFileSync(join(home,'lsof'),'#!/bin/sh\necho p404\necho "n$ROLLOUT"\n',{mode:0o755});
   env.ROLLOUT = path;
   env.PATH = home+':'+env.PATH;
+  assert.equal(execFileSync('lsof',[],{env,encoding:'utf8'}),`p404\nn${path}\n`);
   assert.equal(read({t1:{kind:'codex',pid:404}}).t1.sid,sid);
 });
 
