@@ -1,7 +1,9 @@
+import { agentKind } from './sessions/identity.mjs';
 import { div, svg } from 'gpui-kit';
 import { h_flex, v_flex, Input } from 'gpui-base';
 import { layout, run, settings, theme, focused, shared, setShared } from 'herdr';
-import { KEY, RANK, agentName, sessionName } from './model.mjs';
+import { RANK, agentName, sessionName } from './model.mjs';
+import { KEY } from './profile.mjs';
 
 const desk = () => layout()?.children?.find(n => n.id === 'work')?.children?.find(n => n.id === 'desk');
 export const deskPage = () => desk()?.active ?? 'work-body';
@@ -134,7 +136,7 @@ export function renderHome(view, cx, { agents, terms, ps, tabs, programIcon, kin
     const title = ps.filter(p => p.tab === tab.id).length === 1 ? sessionName(tab, ps)
       : a ? agentName(a) : k.name || pane.title || program?.name || address;
     const report = typeof k?.report?.msg === 'string' ? k.report.msg.trim().split('\n')[0] : '';
-    const provider = { 'claude-code':'claude', claude:'claude', codex:'codex', antigravity:'agy', agy:'agy', pi:'pi' }[a?.app ?? program?.key] ?? kind;
+    const provider = agentKind(a?.app ?? program?.key) ?? kind;
     let events = [];
     if (k && provider && !address.includes('/')) {
       const status = points.at(-1).status, working = status === 'working';

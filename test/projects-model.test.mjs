@@ -1,5 +1,23 @@
 import assert from 'node:assert/strict';
-import { KEY, projectFeed, initials, managedId, conversationArgs, reporting, idleCandidate, emptyPrompt, defaults, homeSection, looseItems, inOrder, moved, remembered, sectionItems, landingIndex, spaceIndex, sectionFor, removeSection, projectFolder, sessionName, sessionLead, projectSection, agentName, kidStatus, subTree, topStatus, duration, arrange, activityGroups, RANK, canon, rootOf, placeOf, resumeArgv, clearImport, leftOut, pickerGroups, filterPicker, pickerIds, pickerLevels, allPicked, setPicked, currentPicks, applyPicks, folderChoices, homesOf, keepClosed, withHistory, sessionsHere, openProject, openSession } from '../mods/codexy-projects/model.mjs';
+import {
+  clearImport, leftOut, pickerGroups, filterPicker, pickerIds, pickerLevels, allPicked,
+  setPicked, currentPicks, applyPicks, folderChoices,
+} from '../mods/codexy-projects/dialogs/selection.mjs';
+import {
+  initials, defaults, homeSection, inOrder, moved, remembered, landingIndex,
+  spaceIndex, sectionFor, removeSection, projectFolder, sessionName, sessionLead, projectSection,
+  agentName, kidStatus, subTree, topStatus, duration, RANK, canon,
+  rootOf, placeOf,
+} from '../mods/codexy-projects/model.mjs';
+import { KEY } from '../mods/codexy-projects/profile.mjs';
+import { homesOf, keepClosed, withHistory } from '../mods/codexy-projects/sessions/history.mjs';
+import { resolveSessions } from '../mods/codexy-projects/sessions/identity.mjs';
+import {
+  managedId, conversationArgs, reporting, idleCandidate, emptyPrompt, resumeArgv, openProject,
+  openSession,
+} from '../mods/codexy-projects/sessions/launch.mjs';
+import { projectFeed, looseItems, sectionItems, arrange, activityGroups } from '../mods/codexy-projects/sidebar/tree.mjs';
+const sessionsHere = (...args) => resolveSessions(...args).here;
 const c = defaults(); c.sections.push({ id:'work', name:'Work' }); c.membership.a = 'work';
 assert.equal(sectionFor(c, { id:'a' }), 'work');
 assert.equal(sectionFor(c, { id:'new' }), 'projects');

@@ -5,7 +5,23 @@ import ProjectSupport from './support.js';
 import { div, svg, image } from 'gpui-kit';
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle } from 'gpui-base';
 import { spaces, machines, panes, agents, terminals, knownAgents, focused, setAgentOrder, exec, hc, readTextFile, appHome, home, theme, run, shared, setShared, props, openOverlay, closeOverlay, pickFolder, notify, layout, settings, nextCommand } from 'herdr';
-import { KEY, RANK, HISTORY_FIRST, projectFeed, sessionLead, defaults, homeSection, looseItems, inOrder, moved, remembered, sectionItems, landingIndex, spaceIndex, sectionFor, projectSection, removeSection, projectFolder, sessionName, agentName, kidStatus, subTree, topStatus, duration, arrange, activityGroups, canon, rootOf, placeOf, clearImport, leftOut, projectsOf, homesOf, keepClosed, withHistory, resolveSessions, sessionsHere, terminalKind, threadTitle, managedId, conversationSlot, conversationArgs, reporting, idleCandidate, emptyPrompt, openProject, openSession, pickerGroups, filterPicker, pickerIds, pickerLevels, allPicked, setPicked, currentPicks, applyPicks, folderChoices } from './model.mjs';
+import {
+  clearImport, leftOut, pickerGroups, filterPicker, pickerIds, pickerLevels, allPicked,
+  setPicked, currentPicks, applyPicks, folderChoices,
+} from './dialogs/selection.mjs';
+import {
+  RANK, sessionLead, defaults, homeSection, moved, remembered, landingIndex,
+  spaceIndex, sectionFor, projectSection, removeSection, projectFolder, sessionName, agentName,
+  kidStatus, subTree, topStatus, duration, canon, rootOf, placeOf,
+} from './model.mjs';
+import { KEY } from './profile.mjs';
+import { projectsOf, homesOf, keepClosed, withHistory } from './sessions/history.mjs';
+import { agentKind, resolveSessions, resumeFlag, terminalKind, threadTitle } from './sessions/identity.mjs';
+import {
+  managedId, conversationSlot, conversationArgs, reporting, idleCandidate, emptyPrompt, openProject,
+  openSession,
+} from './sessions/launch.mjs';
+import { HISTORY_FIRST, projectFeed, looseItems, sectionItems, arrange, activityGroups } from './sidebar/tree.mjs';
 
 const icon = (name, size = 14) => svg(['activity', 'inbox', 'more', 'sort', 'unarchive'].includes(name) ? `mods/codexy-projects/${name}.svg` : `mods/workspace-chrome/${name}.svg`).size(size).flex_none();
 const programIcon = (p, size, color) => !p?.icon ? null : p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).size(size).flex_none();
@@ -74,7 +90,7 @@ const sessionOptions = index => ({ links:index?.links, previous:shared(bindingsK
 async function currentTarget(address, id) {
   const index = await readIndex('resolve');
   const { details, missing } = await localDetails(address);
-  if (missing.size || sessionsHere(index.running, details, index.sessions, sessionOptions(index))[id] !== address) return null;
+  if (missing.size || resolveSessions(index.running, details, index.sessions, sessionOptions(index)).here[id] !== address) return null;
   return details.find(k => k.address === address);
 }
 // Files an open project here, or opens the folder as a new project in this section.
@@ -353,7 +369,7 @@ export default class ProjectsSidebar extends ProjectSupport {
           const d = await terminalDetail(a.address).catch(() => null);
           if (!d || d.created_ms !== a.created) return;
           const fg = d.foreground ?? d, argv = fg.argv ?? [];
-          const flag = {codex:'resume', claude:'--resume', agy:'--conversation', pi:'--session'}[a.kind];
+          const flag = resumeFlag[a.kind];
           const at = argv.indexOf(flag);
           const args = at < 0 ? [] : argv.slice(at+1);
           const id = args.find(s => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(s))
@@ -1594,7 +1610,7 @@ export default class ProjectsSidebar extends ProjectSupport {
           for (const entry of entries.length ? entries : [null]) {
             const a = entry?.a, program = a?.program ?? attached ?? pane?.program;
             const app = a?.app ?? program?.key;
-            const tool = program?.icon ? program : KIND[app === 'antigravity' ? 'agy' : app === 'claude-code' ? 'claude' : app] ?? program;
+            const tool = program?.icon ? program : KIND[agentKind(app)] ?? program;
             const title = entries.length > 1 ? agentName(a) : sessionName(tab, ps);
             const status = entry ? topStatus(entry.statuses) : this.states[this.sessionOf[pane.terminal]] ?? tab.status;
             const active = a ? a.focused : s.active && tab.active;

@@ -2,7 +2,8 @@
 import { div, svg, image } from 'gpui-kit';
 import { h_flex, v_flex, ScrollHandle } from 'gpui-base';
 import { spaces, panes, agents, run, openOverlay, closeOverlay, theme, window, shared, setShared, layout, settings } from 'herdr';
-import { KEY, sectionFor, sessionLead, sessionName, moved } from './model.mjs';
+import { sectionFor, sessionLead, sessionName, moved } from './model.mjs';
+import { KEY } from './profile.mjs';
 import { leaveHome, deskPage } from './home.js';
 
 function find(node, id) {

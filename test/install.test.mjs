@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
@@ -159,4 +159,17 @@ m["apply"](pending)
   assert.deepEqual(readdirSync(join(app,'mods')),[]);
   assert(!existsSync(join(codex,'skills/codexy-schedule')));
   assert(!existsSync(join(app,'layouts/codexy-herdr.json')));
+});
+
+test('a fresh install contains the same mod files as the Gallery payload', t => {
+  const { app, write, install } = fixture(t);
+  write({});
+  assert.equal(install().status,0);
+  const src = fileURLToPath(new URL('../mods/',import.meta.url));
+  const files = root => readdirSync(root,{recursive:true,withFileTypes:true})
+    .filter(e => e.isFile() && !['gpui-kit.d.ts','jsconfig.json','.DS_Store'].includes(e.name) && !e.name.endsWith('.pyc'))
+    .map(e => relative(root,join(e.parentPath,e.name))).sort();
+  const dest = join(app,'mods');
+  assert.deepEqual(files(dest), files(src));
+  for (const path of files(src)) assert.deepEqual(readFileSync(join(dest,path)),readFileSync(join(src,path)),path);
 });

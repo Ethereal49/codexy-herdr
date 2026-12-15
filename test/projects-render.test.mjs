@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { loadMod } from './herdr.mjs';
-import * as model from '../mods/codexy-projects/model.mjs';
+import { KEY } from '../mods/codexy-projects/profile.mjs';
+import { managedId } from '../mods/codexy-projects/sessions/launch.mjs';
+import { defaults, homeSection } from '../mods/codexy-projects/model.mjs';
 const calls = [], state = new Map(), store = new Map();
 let inputProps = {}, width = 360, list = [], terms = [], execStub = () => {}, hcStub = () => {}, pickStub = () => {};
 let claudeExec = { code: 0, stdout: '[]', stderr: '' };
@@ -65,10 +67,10 @@ view.git[JSON.stringify([null,'/repo'])] = {name:'repo',branch:'feature/login',a
 
 // The strip is a user's working set, not a projection of running CLIs.
 {
-  const saved = state.get(model.KEY), savedTerms = terms, panesBefore = ps.length;
+  const saved = state.get(KEY), savedTerms = terms, panesBefore = ps.length;
   const config = {...saved, sections:[{id:'second',name:'Research'},{id:'projects',name:'Projects'}],
     membership:{b:'second'},filedTabs:{shell:'second'},folded:{second:true,b:true}};
-  state.set(model.KEY,config);
+  state.set(KEY,config);
   const b = {id:'b',name:'Project B',active:false,tabs:[
     {id:'other',named:true,name:'Peer',index:1,active:true,status:'working'},
     {id:'other2',named:true,name:'Waiting',index:2,status:'blocked'}]};
@@ -84,8 +86,8 @@ view.git[JSON.stringify([null,'/repo'])] = {name:'repo',branch:'feature/login',a
   const row=(space,index)=>byId(view.sessionLines(colors,space,{tab:space.tabs[index],agents:[]},0,{ps}).flatMap(flat),'session-'+space.tabs[index].id);
   const click=(space,index)=>row(space,index).attrs.on_click({},cx);
   assert.deepEqual(ids(),[],'even an active working CLI has not been clicked yet');
-  state.set(model.KEY+'.foldedTabGroups',['section-second']);
-  state.set(model.KEY+'.hiddenTabGroups',['tab-other']);
+  state.set(KEY+'.foldedTabGroups',['section-second']);
+  state.set(KEY+'.hiddenTabGroups',['tab-other']);
   row(b,0).attrs.on_click({modifiers:{alt:true}},cx);
   assert.deepEqual(ids(),[],'preview does not add a tab');
   click(b,0);click(sp[0],0);click(b,0);
@@ -123,13 +125,13 @@ view.git[JSON.stringify([null,'/repo'])] = {name:'repo',branch:'feature/login',a
     assert.deepEqual(state,before,'opening a menu does not change the strip');
     return popup(fired('overlay').at(-1)[1].props);
   };
-  const before=structuredClone(state.get(model.KEY));
+  const before=structuredClone(state.get(KEY));
   const options=menu(hit('other'));
   for(const name of ['Rename','New tab','Hide from tab bar','Close session']) assert(options.includes(name));
   byId(options,'hide-tab').attrs.on_click({},cx);
   byId(render(),'close-tab').attrs.on_click({},cx);
   assert.deepEqual(ids(),['tab-shell'],'X removes even the focused tab without adding it back on redraw');
-  assert.deepEqual(state.get(model.KEY),before);
+  assert.deepEqual(state.get(KEY),before);
   assert(!calls.some(([name])=>['tab.close','pane.close','space.close','terminal.kill'].includes(name)));
   const dropdown=popup({mode:'tab-list'});
   assert(!byId(dropdown,'tab-other2'),'never-opened CLI cannot leak into the dropdown');
@@ -171,8 +173,8 @@ view.git[JSON.stringify([null,'/repo'])] = {name:'repo',branch:'feature/login',a
   byId(render(),'close-fresh').attrs.on_click({},cx);
   assert(!hit('fresh'),'launch intent is consumed only once');
   sp[0].tabs.pop();sp[0].tabs[0].active=true;
-  terms=savedTerms;ps.length=panesBefore;sp.pop();inputProps={};state.set(model.KEY,saved);
-  for(const key of ['.foldedTabGroups','.hiddenTabGroups','.sessionTabs','.sessionTabs.launch'])state.delete(model.KEY+key);
+  terms=savedTerms;ps.length=panesBefore;sp.pop();inputProps={};state.set(KEY,saved);
+  for(const key of ['.foldedTabGroups','.hiddenTabGroups','.sessionTabs','.sessionTabs.launch'])state.delete(KEY+key);
   calls.length=0;
 }
 
@@ -302,9 +304,9 @@ assert(byId(nodes,'pin-t1') && byId(nodes,'visibility-t1') && byId(nodes,'option
   terms = beforeActivity;
   assert(view.snapshot.activity.find(g=>g.label==='Priority').items.some(i=>i.entry?.a.address==='t4'));
   byId(activity,'activity-agent-t4').attrs.on_click({modifiers:{alt:true}},cx);
-  assert(state.get(model.KEY).unread.t4);
+  assert(state.get(KEY).unread.t4);
   byId(activity,'activity-agent-t4').attrs.on_click({},cx);
-  assert(!state.get(model.KEY).unread.t4);
+  assert(!state.get(KEY).unread.t4);
   view.toggleActivity();
 }
 byId(nodes,'pin-t1').attrs.on_click({},cx);
@@ -366,8 +368,8 @@ console.log('Agents in the tree: rows, focus, sub-agents, peek, pin, fold, count
   inputValue='review-worker';
   assert(render().includes('No matching agents') && !panel.openFirst);
   inputValue='';
-  const original = state.get(model.KEY);
-  state.set(model.KEY,{...original,sections:[...original.sections,{id:'second',name:'Research'}],filedTabs:{tab:'second'}});
+  const original = state.get(KEY);
+  state.set(KEY,{...original,sections:[...original.sections,{id:'second',name:'Research'}],filedTabs:{tab:'second'}});
   assert(flat(byId(render(),'pulse-t1')).includes('Codex  ·  Research / Project A'));
   inputValue='research';
   assert.deepEqual(ids(render()),['pulse-t1'],'search returns only the refiled parent');
@@ -377,10 +379,10 @@ console.log('Agents in the tree: rows, focus, sub-agents, peek, pin, fold, count
   assert(render().includes('No matching agents') && !panel.openFirst);
   click('home-reset');
   assert.equal(inputValue,'');
-  state.set(model.KEY,original);
+  state.set(KEY,original);
   click('range-60');
   assert.equal(panel.minutes,60);
-  const strip = model.KEY+'.sessionTabs', before = structuredClone(state.get(strip));
+  const strip = KEY+'.sessionTabs', before = structuredClone(state.get(strip));
   const visits = fired('pane.focus').length;
   click('preview-t1');
   assert.equal(fired('overlay').at(-1)[1].props.address,'t1');
@@ -622,11 +624,11 @@ assert.equal(view.drag,null,'released outside the list: over');
 dragNodes = flat(view.render(cx));
 const selectedBefore = fired('space.select').length;
 byId(dragNodes,'project-b').attrs.on_click({},cx);
-assert(state.get(model.KEY).folded.b);
+assert(state.get(KEY).folded.b);
 byId(flat(view.render(cx)),'project-b').attrs.on_click({},cx);
-assert(!state.get(model.KEY).folded.b);
+assert(!state.get(KEY).folded.b);
 assert.equal(fired('space.select').length,selectedBefore,'browsing another folder never changes the current session');
-state.set(model.KEY,{...state.get(model.KEY), membership:{}});
+state.set(KEY,{...state.get(KEY), membership:{}});
 dragNodes = flat(view.render(cx));
 press(dragNodes,'project-a');
 byId(dragNodes,'project-block:b').attrs.on_mouse_move(lower,cx);
@@ -651,7 +653,7 @@ assert(dragNodes.indexOf(byId(dragNodes,'project-b')) < dragNodes.indexOf(byId(d
   assert.equal(view.drop,null,'a previous target cannot receive a drop in empty space');
   release(dragNodes);
   byId(dragNodes,'project-b').attrs.on_click({},cx);
-  assert(!state.get(model.KEY).folded.b,'a drag never doubles as a click');
+  assert(!state.get(KEY).folded.b,'a drag never doubles as a click');
 }
 // Sections move as a block, the line at the edge the pointer is nearer.
 press(dragNodes,'section-work');
@@ -768,8 +770,8 @@ dragNodes = flat(view.render(cx));
 press(dragNodes,'session-split');
 byId(dragNodes,'session-block-tab').attrs.on_mouse_move(upper,cx);
 release(dragNodes);
-assert.equal(state.get(model.KEY).sort,'manual','explicit reordering switches from rank to manual');
-state.set(model.KEY,{...state.get(model.KEY),sort:'priority'});
+assert.equal(state.get(KEY).sort,'manual','explicit reordering switches from rank to manual');
+state.set(KEY,{...state.get(KEY),sort:'priority'});
 dragNodes = flat(view.render(cx));
 press(dragNodes,'project-a');
 byId(dragNodes,'project-block:b').attrs.on_mouse_move(upper,cx);
@@ -799,7 +801,7 @@ dragNodes = flat(view.render(cx));
 assert(byId(dragNodes,'section-work')&&byId(dragNodes,'project-a'),'with Projects gone, its projects show in the section left');
 byId(workspaceMenu(),'global-add-project').attrs.on_click({},cx);
 assert(fired('codexy-projects.add-project').length);
-view.addProject(model.homeSection(state.get(model.KEY)));
+view.addProject(homeSection(state.get(KEY)));
 assert.equal(fired('overlay').at(-1)[1].props.section,'work','and new ones go there');
 state.set('codexy-projects',{...state.get('codexy-projects'),sections:[{id:'projects',name:'Projects'},{id:'work',name:'Work'}]});
 
@@ -848,16 +850,16 @@ assert(byId(nodes,'rail-t4'),'idle agents in split panes are still reachable');
 assert.equal(presence(byId(nodes,'rail-t4')), 'Open in Herdr');
 assert(!byId(nodes,'rail-t2'),'a bare shell is not an agent');
 assert.match(byId(nodes,'rail-t3').attrs.tooltip,/Projects · Project A · Pi · Left agent/);
-const beforeRail=structuredClone(state.get(model.KEY));
+const beforeRail=structuredClone(state.get(KEY));
 byId(nodes,'rail-section-projects').attrs.on_click({},cx);
 assert(!byId(flat(view.render(cx)),'rail-t3'));
 byId(nodes,'rail-section-projects').attrs.on_click({},cx);
-assert.deepEqual(state.get(model.KEY),beforeRail,'compact folds never change the project tree');
-state.set(model.KEY,{...beforeRail,filedTabs:{split:addedSection}});
+assert.deepEqual(state.get(KEY),beforeRail,'compact folds never change the project tree');
+state.set(KEY,{...beforeRail,filedTabs:{split:addedSection}});
 const filedRail=flat(view.render(cx));
 assert.match(byId(filedRail,'rail-t3').attrs.tooltip,/新分组 · Project A · Pi/);
 assert.equal(filedRail.filter(n=>n?.attrs?.id==='rail-t3').length,1);
-state.set(model.KEY,beforeRail);
+state.set(KEY,beforeRail);
 const beforeBrowse = fired('space.select').length;
 byId(nodes,'space-a').attrs.on_click({},cx);
 assert.equal(fired('space.select').length,beforeBrowse);
@@ -983,7 +985,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
 // Codex and Claude: importing, then what the rows do.
 {
   width = 360; inputProps = {}; inputValue = ''; list = fullList(); terms = [];
-  state.set('codexy-projects',{...model.defaults(),folders:{a:'/link/repo'},agentsInTree:true});
+  state.set('codexy-projects',{...defaults(),folders:{a:'/link/repo'},agentsInTree:true});
   const index = {
     at:1, links:{'/link':'/real'},
     sections:[{id:'codex-s',name:'比赛',folded:false},{id:'codex-f',name:'Folded',folded:true}],
@@ -1115,7 +1117,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
     if (args[0]==='run') {
       launches.push(args);
       const argv = args.slice(args.indexOf('--')+1), id = argv.at(-1);
-      const term = {address:'t2', reported:true, state:'live', pid:10, status:'idle', report:{app:argv[0]}, labels:{[model.KEY]:id}, argv, name:id};
+      const term = {address:'t2', reported:true, state:'live', pid:10, status:'idle', report:{app:argv[0]}, labels:{[KEY]:id}, argv, name:id};
       terms.push(term);
       return {code:0,stdout:JSON.stringify({address:'t2'})};
     }
@@ -1145,7 +1147,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
 
   // Activity is a second view of the same sessions, independent of tree state.
   {
-    const original = structuredClone(state.get(model.KEY));
+    const original = structuredClone(state.get(KEY));
     const activityButton=()=>{ inputProps={mode:'brand'};const result=byId(brandNodes(),'toggle-activity');inputProps={};return result; };
     const toggle = activityButton();
     assert(toggle && toggle.attrs.tooltip.includes('Activity view'));
@@ -1176,12 +1178,12 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
     delete fresh.sessionOf.t2;
     fresh.render(cx);
     assert.deepEqual(fired('order').at(-1)[1],['t3','t1','t4']);
-    state.delete(model.KEY+'.sessionTabs');
+    state.delete(KEY+'.sessionTabs');
     byId(activity,'activity-agent-t3').attrs.on_click({},cx);
     assert.deepEqual(fired('pane.focus').at(-1)[1],{pane:'p3'});
     byId(activity,'activity-tab-shell').attrs.on_click({},cx);
     assert.deepEqual(fired('tab.select').at(-1)[1],{id:'shell'});
-    assert.deepEqual(state.get(model.KEY+'.sessionTabs').open,['split','shell'],'Activity opens agents and bare tabs');
+    assert.deepEqual(state.get(KEY+'.sessionTabs').open,['split','shell'],'Activity opens agents and bare tabs');
     const tabs = fired('tab.new').length;
     running = {h2:[1,77]};
     openChat(activity,'activity-history-h2');
@@ -1223,7 +1225,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
     assert.deepEqual(shown.filter(n=>typeof n==='string' && n.startsWith('Item ')), batch.map(i=>i.title));
     width = 360;
     activityButton().attrs.on_click({},cx);
-    assert.deepEqual(state.get(model.KEY),original,'the round trip preserves tree order and folds');
+    assert.deepEqual(state.get(KEY),original,'the round trip preserves tree order and folds');
     tree = flat(fresh.render(cx));
     assert(byId(tree,'project-list'));
   }
@@ -1259,7 +1261,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   assert.equal(countSessions(),5,'recent tabs and saved conversations share one limit');
   const extra = Array.from({length:53},(_,i)=>({...index.sessions[0],id:'new-'+i,title:'New '+i,at:2000+i}));
   fresh.index.sessions.push(...extra);
-  for (const s of extra) state.get(model.KEY).picks.sessions[s.id]=true;
+  for (const s of extra) state.get(KEY).picks.sessions[s.id]=true;
   tree = flat(fresh.render(cx));
   assert(byId(tree,'history-new-52'));
   for (const [total,label] of [[5,'Show 5 more of 58'],[10,'Show 10 more of 53'],[20,'Show 20 more of 43'],[40,'Show 23 more']]) {
@@ -1276,7 +1278,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   tree=flat(fresh.render(cx));
   assert.equal(countSessions(),5,'reopening returns to five');
   fresh.index.sessions.splice(-extra.length);
-  for (const s of extra) delete state.get(model.KEY).picks.sessions[s.id];
+  for (const s of extra) delete state.get(KEY).picks.sessions[s.id];
   tree = flat(fresh.render(cx));
   byId(tree,'more-history:a').attrs.on_click({},cx);
   tree = flat(fresh.render(cx));
@@ -1290,12 +1292,12 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
     assert.equal(peek.mode,'preview');
     assert.deepEqual(peek.session,{id:'h6',kind:'codex'});
     assert.equal(fired('tab.new').length,before);
-    const previous = state.get(model.KEY);
+    const previous = state.get(KEY);
     byId(tree,'history-h6').attrs.on_hover(true,cx);
     byId(flat(fresh.render(cx)),'pin-h6').attrs.on_click({},cx);
     const pinned = flat(fresh.render(cx));
     assert(pinned.indexOf(byId(pinned,'history-h6')) < pinned.indexOf(byId(pinned,'history-h0')));
-    state.set(model.KEY,previous);
+    state.set(KEY,previous);
   }
 
   // Closed projects and sessions drag too.
@@ -1323,14 +1325,14 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
     assert.equal(byId(flat(fresh.render(cx)),'project-block:/real/repo')!==undefined,true);
     // A tab can sit between two saved conversations. Neither gets resumed by a drag.
     tree = flat(fresh.render(cx));
-    const previous = state.get(model.KEY);
+    const previous = state.get(KEY);
     hold(tree,'session-shell');
     byId(tree,'history-h1').attrs.on_mouse_move(up,cx);
     drop(tree);
     tree = flat(fresh.render(cx));
     const ids = flat(byId(tree,'project-block:/real/repo')).map(n=>n?.attrs?.id).filter(id=>/^(session-block-|history-)/.test(id ?? ''));
     assert.equal(ids.indexOf('session-block-shell'),ids.indexOf('history-h1')-1);
-    state.set(model.KEY,previous);
+    state.set(KEY,previous);
     // Within history.
     tree = flat(fresh.render(cx));
     hold(tree,'history-h0');
@@ -1559,7 +1561,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
 
   {
     const old = {list,terms,hcStub}, released = [], prior = fired('pane.close').length;
-    const t = {address:'t1',pid:123,turn:1,name:'h0',labels:{[model.KEY]:'h0'},argv:['codex','resume','h0'],
+    const t = {address:'t1',pid:123,turn:1,name:'h0',labels:{[KEY]:'h0'},argv:['codex','resume','h0'],
       state:'live',reported:true,status:'idle',report:{app:'codex'}};
     terms = [t];
     list = [agentOf('t1','p1','tab','idle','History 0',ps[0].program,{since:1})];
@@ -1664,7 +1666,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
 
   // Add project: open at once on what's known, then what's nearby as it's read.
   tree = flat(fresh.render(cx));
-  fresh.addProject(model.homeSection(state.get(model.KEY)));
+  fresh.addProject(homeSection(state.get(KEY)));
   const add = fired('overlay').at(-1)[1];
   assert.equal(add.props.mode,'add-project');
   assert.equal(add.props.section,'projects');
@@ -1749,13 +1751,13 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
 // Closing a native tab removes its processes, not the conversations we saw there.
 {
   inputProps = {}; width = 360; state.clear(); store.clear();
-  const folder = '/repo', read = () => state.get(model.KEY);
-  const cfg = model.defaults();
+  const folder = '/repo', read = () => state.get(KEY);
+  const cfg = defaults();
   cfg.sections.push({id:'desk',name:'Desk'},{id:'later',name:'Later'});
   cfg.membership.a = 'desk';
   cfg.filed = {other:'later'};
   cfg.picks = {projects:{},sessions:{other:true, left:true}};
-  state.set(model.KEY,cfg);
+  state.set(KEY,cfg);
   const saved = (id,kind,project=folder) => ({id,kind,cwd:folder,project,title:'Saved '+id,at:100});
   const index = {projects:[{folder,name:'Repo'},{folder:'/elsewhere',name:'Other'}],sections:[],links:{},
     sessions:[saved('first','claude'),saved('left','pi'),saved('right','agy'),saved('other','codex'),
@@ -1800,7 +1802,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   assert.deepEqual(read().order.sessions,['other','left','right']);
   side=mount();
   assert(byId(section('later'),'history-right'),'reloading the sidebar preserves the new section');
-  const k={address:'t6',name:'right',state:'live',argv:['agy','--conversation','right'],labels:{[model.KEY]:'right'}};
+  const k={address:'t6',name:'right',state:'live',argv:['agy','--conversation','right'],labels:{[KEY]:'right'}};
   terms.push(k);sp[0].tabs.push({id:'reopened',panes:1});
   ps.push({tab:'reopened',terminal:'t6',pane:'p6',cwd:folder});
   list.push(agentOf('t6','p6','reopened','idle','Right',{name:'AGY',agent:true}));
@@ -1862,20 +1864,20 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
 // Restarted tabs can keep the name of a conversation they no longer show.
 {
   inputProps={}; state.clear(); store.clear(); inputValue='';
-  const cfg=model.defaults(), cwd='/repo';
+  const cfg=defaults(), cwd='/repo';
   const saved=(n,title)=>({id:String(n).repeat(8)+'-aaaa-4222-8888-00000000000'+n,kind:'codex',title,cwd,project:cwd,at:200,cliCreated:150});
   const digest=saved(1,'Morning digest'), fix=saved(2,'Repair the sidebar'), fresh=saved(3,'Remove demo extension');
   const name=digest.id.replaceAll('-',''), tab='tb'+name, program={key:'codex',name:'Codex',agent:true,icon:'icons/codex.svg'};
   const index={sessions:[digest,fix,fresh],projects:[{folder:cwd,name:'Repo'}],sections:[],links:{},running:{[fix.id]:[11,1]}};
   cfg.picks={projects:{[cwd]:true},sessions:{[digest.id]:true,[fix.id]:true}};
   cfg.sections.push({id:'later',name:'Later'});
-  state.set(model.KEY,cfg);
+  state.set(KEY,cfg);
   sp.splice(0,sp.length,{id:'a',folder:cwd,name:'Repo',tabs:[{id:tab,named:true,name:digest.title,panes:1},{id:'new',named:true,name:'Codex',panes:1}]});
   ps.splice(0,ps.length,...[fix,fresh].map((s,i)=>({tab:i?'new':tab,terminal:'t'+(i+1),pane:'p'+(i+1),cwd,title:s.title+' | Repo',program})));
   list=ps.map(p=>agentOf(p.terminal,p.pane,p.tab,'idle',p.title,program));
   terms=ps.map((p,i)=>({address:p.terminal,pid:i+1,created_ms:100,state:'live',reported:true,turn:2,status:'idle',report:{app:'codex'},
     argv:['zsh','-l'],title:p.title,cwd,foreground:{pid:i+11,argv:['codex','--no-daemon',...(i?[]:['resume',fix.id])]}}));
-  Object.assign(terms[0],{name,labels:{[model.KEY]:digest.id,'herdr.tab':tab}});
+  Object.assign(terms[0],{name,labels:{[KEY]:digest.id,'herdr.tab':tab}});
   const side=new Main();side.init({},cx);side.shown.add('a');side.setIndex(index);
   await side.readRunning(index.running);
   const draw=()=>flat(side.render(cx));
@@ -1884,7 +1886,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   assert(flat(byId(tree,'ag-t1')).includes(fix.title));
   assert.equal(presence(byId(tree,'history-'+digest.id)),undefined);
   assert.equal(presence(byId(tree,'ag-t1')),'Open in Herdr');
-  assert.equal(state.get(model.KEY+'.bindings').t2.sid,fresh.id,'an idle CLI without a file descriptor can be restored');
+  assert.equal(state.get(KEY+'.bindings').t2.sid,fresh.id,'an idle CLI without a file descriptor can be restored');
   const detail=terms[1].foreground;
   terms[1].foreground=null;
   hcStub=async()=>({code:1});
@@ -1902,14 +1904,14 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   side.toggleActivity();
   sp[0].tabs[0].name='My manual name';
   assert(flat(byId(draw(),'ag-t1')).includes('My manual name'));
-  assert.deepEqual(state.get(model.KEY+'.linkedTitles'),{});
+  assert.deepEqual(state.get(KEY+'.linkedTitles'),{});
   sp[0].tabs[0].name=digest.title;
   side.placeSession({kind:'tab',id:'new'},'later',['new']);draw();
   terms[1].title='';
   await side.readRunning(index.running);draw();
   sp[0].tabs.pop();terms.pop();ps.pop();list.pop();tree=draw();
   assert(byId(flat(byId(tree,'section-block-later')),'history-'+fresh.id),'keep verified history through a transient lookup gap');
-  assert.equal(state.get(model.KEY).kept[fresh.id].name,undefined);
+  assert.equal(state.get(KEY).kept[fresh.id].name,undefined);
 
   const launched=[],sent=[],pending=[];
   const live={...cx,spawn:fn=>pending.push(fn(live)),sleep:async()=>{}};
@@ -1934,7 +1936,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   assert.equal(launched.length,1);
   assert.notEqual(terms[1].name,name,'the old terminal still reserves this core name');
   assert.notEqual(ps[1].tab,tab,'the new session must get a different native tab too');
-  assert.equal(model.managedId(terms[1]),digest.id);
+  assert.equal(managedId(terms[1]),digest.id);
   assert.equal(chat.owner,3);
   index.running={[fix.id]:[11,1],[fresh.id]:[3]};
   terms[1].title=fresh.title+' | Repo';
@@ -1944,7 +1946,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   inputValue='';inputProps={};ps.pop();terms.pop();
   draw();
   sp[0].tabs=[];ps.length=0;terms=[];list=[];draw();
-  assert.equal(state.get(model.KEY).kept[fix.id].name,undefined,'do not persist an automatic title as a user alias');
+  assert.equal(state.get(KEY).kept[fix.id].name,undefined,'do not persist an automatic title as a user alias');
 }
 
 // Git: from the refs alone. Walking the tree took minutes on a big repo on a slow disk.
