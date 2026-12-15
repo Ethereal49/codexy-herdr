@@ -25,7 +25,7 @@ function world({ overlay = undefined, list = [], scan = {}, index = {}, codexRes
   const state = value => ({ text: value ?? '', value() { return this.text; }, set_value(v) { this.text = v; }, set_rows(n) { this.rows = n; }, on() {}, focus() {} });
   w.exec = async (cmd, args) => {
     w.execs.push([cmd, ...args]);
-    if (cmd === 'python3' && args[1].endsWith('codex_ops.py')) return w.opResult;
+    if (cmd === 'python3' && args[1].endsWith('codex_ops.py')) return w.onOp?.(args[2]) ?? w.opResult;
     if (cmd === 'python3') {
       if (args[2] === 'all') return { code: 0, stdout: JSON.stringify(w.scan), stderr: '' };
       if (args[2] === 'threads') return { code: 0, stdout: JSON.stringify(w.index), stderr: '' };

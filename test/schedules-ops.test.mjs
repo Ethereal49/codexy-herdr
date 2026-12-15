@@ -243,3 +243,29 @@ for t in ['[table]\\nkey = 1\\n', 'a.b = 1\\n', 'a = 1.5\\n', 'a = 2026-01-01\\n
     assert scan.parse_toml(t) == (None, True), t`], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
 });
+
+test('a stale Run now cannot send into a changed thread', t => {
+  const f = fixture(t);
+  const seen = f.sha();
+  writeFileSync(f.path,toml().replace(THREAD,'00000000-0000-4000-8000-000000000018'));
+  assert.match(f.ops('run','t1',seen).error,/changed/);
+  assert(!existsSync(join(f.home,'codex-args')));
+});
+
+test('a database refusal to pause does not leave a changed automation file', t => {
+  const f = fixture(t);
+  const seen = f.sha();
+  const before = readFileSync(f.path,'utf8');
+  sql(f.home,"create trigger refuse before update on automations begin select raise(abort,'write refused'); end;");
+  assert.match(f.ops('pause','t1',seen).error,/write refused/);
+  assert.equal(readFileSync(f.path,'utf8'),before);
+});
+
+test('an accepted queue message stays a success if only the run timestamp fails', t => {
+  const f = fixture(t);
+  sql(f.home,"create trigger refuse before update on automations begin select raise(abort,'write refused'); end;");
+  const response = f.ops('run','t1',f.sha());
+  assert(existsSync(join(f.home,'codex-args')));
+  assert.equal(response.ok?.via,'queue');
+  assert.match(response.ok.warning,/record/i);
+});

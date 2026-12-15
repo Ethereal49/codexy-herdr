@@ -134,7 +134,7 @@ test('the Codex row offers what the app offers, and each acts on that task', asy
   await click(h, 'pause-watch');
   assert.deepEqual(opsCalls(w).at(-1), ['pause', 'watch', 'abc']);
   await click(h, 'run-watch');
-  assert.deepEqual(opsCalls(w).at(-1), ['run', 'watch']);
+  assert.deepEqual(opsCalls(w).at(-1), ['run', 'watch', 'abc']);
   assert.match(w.notes.at(-1).body, /Queued/);
 });
 
@@ -145,7 +145,7 @@ test('a thread open in a Herdr terminal: the row says why the app can\'t run it,
   await click(h, 'row-codex:watch');
   assert.match(texts(h.render()), /open in t9/);
   await click(h, 'run-watch');
-  assert.deepEqual(opsCalls(w).at(-1), ['run', 'watch']);
+  assert.deepEqual(opsCalls(w).at(-1), ['run', 'watch', 'abc']);
   assert.match(w.notes.at(-1).body, /terminal showing this thread, t9/);
 });
 
@@ -327,4 +327,30 @@ test('a rejected task write leaves the new form and message intact', async () =>
   assert.equal(h.view.message.value(),'keep this draft');
   assert.match(h.view.formError,/disk full/);
   assert.deepEqual(w.tasks(),[]);
+});
+
+test('a takeover pauses the app before enabling Herdr and cannot be duplicated', async () => {
+  const a = auto();
+  const {w,h} = await codexPanel(a);
+  await click(h,'takeover-watch');
+  let stateDuringPause;
+  w.onOp = () => { stateDuringPause = w.tasks()[0].status; };
+  await click(h,'edit-save');
+  assert.equal(stateDuringPause, 'paused');
+  assert.equal(w.tasks()[0].status,'active');
+  await assert.rejects(h.view.takeOver(a,{prompt:'again',schedule:'2h'},Date.now()),/already/i);
+  assert.equal(w.tasks().length,1);
+  assert.equal(opsCalls(w).length,1);
+});
+
+test('handback cannot leave two clocks running if the final local write fails', async () => {
+  const {w,h} = await codexPanel(auto({status:'PAUSED'}));
+  w.seed([takeover(auto(),{name:'Watch',prompt:'p',schedule:'2h'},Date.now(),'c1')]);
+  await h.view.reload(h.cx);
+  h.view.open = 'herdr:c1';
+  w.onOp = () => { w.beforeWrite = () => { throw new Error('disk full'); }; };
+  await click(h,'back-c1');
+  assert.equal(opsCalls(w).at(-1)[0], 'resume');
+  assert(!w.tasks().some(t => t.status === 'active'));
+  assert.match(w.notes.at(-1).body,/disk full/);
 });
