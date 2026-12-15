@@ -27,7 +27,13 @@ function fixture(terms, { core = '0.1.23', pi = '1.10.0', detail = terms } = {})
     }
     throw new Error('Unexpected command: ' + program + ' ' + args);
   };
-  const fs = { writeFile: async (_, data) => { stored = data; } };
+  const fs = {
+    writeFile: async (_, data) => { stored = data; },
+    writeTextFile: async (_, data, expected) => {
+      if (stored !== expected) throw new Error('stale');
+      stored = data;
+    },
+  };
   const { default: Resume } = loadMod('codexy-resume/main.js', {
     View: class {}, div: () => ({}), terminals: () => terms, hc, appHome: () => '/app', ...fs, exec, home: () => '/home',
     readTextFile: async () => stored, checking: () => true,
@@ -326,5 +332,17 @@ test('an unanswered shell check is retried before any command is attempted', asy
   detail.push(terms[0]);
   await resume.tick();
   await resume.tick();
+  assert.deepEqual(sent,[['send','t1',cd+'agy --conversation '+one]]);
+});
+
+
+test('two layouts observing the same replacement shell submit only one command', async () => {
+  const terms = [{...shell('t1'),foreground:{name:'agy',pid:52,cwd}}];
+  const {resume,sent,locks,restart} = fixture(terms);
+  locks[52] = one;
+  await resume.tick();
+  const other = await restart();
+  terms[0] = shell('t1',80);
+  await Promise.all([resume.tick(),other.tick()]);
   assert.deepEqual(sent,[['send','t1',cd+'agy --conversation '+one]]);
 });
