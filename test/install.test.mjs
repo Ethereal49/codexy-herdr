@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,7 @@ function fixture(t) {
   const install = (...args) => spawnSync('python3', ['-I', installer, ...args], {
     env: { ...process.env, HOME: home, XDG_CONFIG_HOME: config, HERDR_APP_HOME: '', CODEX_HOME: codex }, encoding: 'utf8',
   });
-  return { app, codex, keys, write, read, install };
+  return { home, app, codex, keys, write, read, install };
 }
 
 test('installs the complete layout beside existing settings and is safe to repeat', t => {
@@ -81,4 +81,82 @@ test('can install the full Herdr layout without the optional Codex skill', t => 
   assert.equal(result.status, 0, result.stderr);
   assert(existsSync(join(app, 'layouts/codexy-herdr.json')));
   assert(!existsSync(codex));
+});
+
+test('upgrades a published copy in place, backs up once and restores only its own writes', t => {
+  const { app, codex, write, read, install } = fixture(t);
+  const scope = 'layout:codexy-herdr';
+  const keys = { global: { 'cmd-b':'other' }, [scope]: { 'cmd-k': 'my.action' } };
+  write(keys);
+  assert.equal(install('--no-skill').status, 0);
+  const mod = join(app, 'mods', 'codexy-projects');
+  const entry = join(mod, 'main.js');
+  const extra = join(mod, 'private.txt');
+  writeFileSync(entry,'old project code');
+  writeFileSync(extra,'private');
+  write(keys);
+  assert.equal(install().status,1);
+  const result = install('--upgrade');
+  assert.equal(result.status, 0, result.stderr);
+  const backup = join(app,'backups',readdirSync(join(app,'backups'))[0]);
+  assert(result.stdout.includes(backup));
+  assert.equal(read()[scope]['cmd-k'], 'my.action');
+  assert.deepEqual(read().global,keys.global);
+  assert.equal(read()[scope]['cmd-b'], 'codexy-projects.sidebar');
+  const updated = readFileSync(entry);
+  assert(!updated.equals(Buffer.from('old project code')));
+  assert.equal(install('--upgrade').status,0);
+  assert.equal(readdirSync(join(app,'backups')).length,1);
+  writeFileSync(entry,'personal edit after upgrade');
+  assert.equal(install('--rollback',backup).status,1);
+  assert.equal(readFileSync(entry,'utf8'),'personal edit after upgrade');
+  assert.equal(read()[scope]['cmd-b'], 'codexy-projects.sidebar');
+  writeFileSync(entry,updated);
+  for (let i=0; i<2; i++) {
+    const rolled = install('--rollback',backup);
+    assert.equal(rolled.status,0,rolled.stderr);
+    assert.equal(readFileSync(extra,'utf8'),'private');
+    assert.equal(readFileSync(entry,'utf8'),'old project code');
+    assert.deepEqual(read(),keys);
+    assert(!existsSync(join(codex,'skills/codexy-schedule')));
+  }
+});
+
+test('an upgrade never rebinds a shortcut or adopts an unrelated directory', t => {
+  const { app, write, read, install } = fixture(t);
+  const keys = { 'layout:codexy-herdr': { 'cmd-b':'custom.action' } };
+  write(keys);
+  assert.equal(install('--upgrade').status,1);
+  assert.deepEqual(read(),keys);
+  write({});
+  mkdirSync(join(app,'mods/codexy-resume'), {recursive:true});
+  assert.equal(install('--upgrade').status,1);
+  assert(!existsSync(join(app,'mods/codexy-schedules')));
+  assert.deepEqual(read(),{});
+});
+
+test('refuses linked destinations and rolls back earlier writes if keys change mid-install', t => {
+  const { home, app, codex, write, read, install } = fixture(t);
+  write({});
+  mkdirSync(join(app,'mods'));
+  const external = join(home,'other');
+  mkdirSync(external);
+  const linked = join(app,'mods/codexy-schedules');
+  symlinkSync(external,linked);
+  assert.equal(install('--upgrade').status,1);
+  assert.deepEqual(readdirSync(external),[]);
+  rmSync(linked);
+  const conflict = spawnSync('python3', ['-I','-c',`
+import runpy, sys
+m = runpy.run_path(sys.argv[1])
+pending = m["installation"](False,False)
+(m["APP"] / "keys.json").write_text('{"global": {"a":"changed"}}')
+m["apply"](pending)
+`,installer],{env:{...process.env, HOME:home, HERDR_APP_HOME:app, CODEX_HOME:codex},encoding:'utf8'});
+  assert.equal(conflict.status,1);
+  assert.match(conflict.stderr,/keys.json changed/);
+  assert.deepEqual(read(),{global:{a:'changed'}});
+  assert.deepEqual(readdirSync(join(app,'mods')),[]);
+  assert(!existsSync(join(codex,'skills/codexy-schedule')));
+  assert(!existsSync(join(app,'layouts/codexy-herdr.json')));
 });

@@ -22,6 +22,14 @@ Use **Herdr Desktop**, not just the terminal multiplexer. The first release is t
 
 If you install through the [Herdr Gallery](https://herdr.dev/layouts), install the layout without replacing another one. The **Schedules** row works without the shortcut. To add the skill, copy `skills/codexy-schedule/` into `${CODEX_HOME:-$HOME/.codex}/skills/`.
 
+## Upgrade or roll back
+
+Switch to a different layout first. If you edited Codexy files, review your edits before upgrading. The installer replaces files in the package and keeps unrelated files and key bindings. A shortcut conflict stops the upgrade.
+
+1. Run `python3 -I install.py --upgrade`. Add `--no-skill` to leave the skill alone.
+2. Keep the printed backup path. Select **codexy-herdr** again.
+3. To undo this upgrade, switch away and run `python3 -I install.py --rollback "/path/to/backup"` with the same Herdr and Codex homes. Rollback stops if you edited an affected file after the upgrade.
+
 ## Use the workspace
 
 - **Go back or forward.** The arrows beside the sidebar switch revisit open panes, Home and PR Inbox. Use **Ctrl+Cmd+[** and **Ctrl+Cmd+]** or your mouse’s back and forward buttons. Cmd+[ and Cmd+] still cycle through agents. Expanding a folder does not count as a visit. Closed panes are skipped.
