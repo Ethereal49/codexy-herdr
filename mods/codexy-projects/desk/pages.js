@@ -41,12 +41,11 @@ export function expandSidebar() {
   setShared('sidebar.collapsed', false);
   run('layout.resize', { id: 'sidebar', px: shared('sidebar.width') ?? 268 });
 }
-export function toggleActivity(view) {
+export function toggleActivity() {
   const c = config();
   const collapsed = sidebarWidth(layout()) < 160;
   if (collapsed) expandSidebar();
   if (!collapsed && c.activity) delete c.activity;
   else c.activity = true;
-  view.hovered = view.drag = view.drop = null;
   save(c);
 }

@@ -57,6 +57,7 @@ const projects = (file, host = env) => loadMod('codexy-projects/' + file, host).
 const Main = projects('main.js');
 const SectionTabs = projects('desk/tabs.js');
 const { toggleActivity } = loadMod('codexy-projects/desk/pages.js',env);
+const { sessionLines, activityRows } = loadMod('codexy-projects/sidebar/rows.js',env);
 const { mark } = loadMod('codexy-projects/preferences.js',env);
 const { addProject } = loadMod('codexy-projects/dialogs/open.js',env);
 function screen(Type = Main, context = cx) {
@@ -91,7 +92,7 @@ view.git[JSON.stringify([null,'/repo'])] = {name:'repo',branch:'feature/login',a
   const strip = screen();
   const render=()=>flat(strip.render(cx));
   const ids=()=>render().filter(n=>n?.attrs?.id?.startsWith('tab-') && !['tab-scroll','tab-new','tab-list'].includes(n.attrs.id)).map(n=>n.attrs.id);
-  const row=(space,index)=>byId(view.sessionLines(colors,space,{tab:space.tabs[index],agents:[]},0,{ps}).flatMap(flat),'session-'+space.tabs[index].id);
+  const row=(space,index)=>byId(sessionLines(view, colors,space,{tab:space.tabs[index],agents:[]},0,{ps}).flatMap(flat),'session-'+space.tabs[index].id);
   const click=(space,index)=>row(space,index).attrs.on_click({},cx);
   assert.deepEqual(ids(),[],'even an active working CLI has not been clicked yet');
   state.set(KEY+'.foldedTabGroups',['section-second']);
@@ -222,7 +223,7 @@ console.log('Project tree: icons, live titles, Git counters and empty hint passe
   await Promise.all(pending);
   assert.deepEqual(requests,[['agy-titles','123']]);
   assert(flat(byId(show(),'ag-t1')).includes('优化首页布局'));
-  toggleActivity(agy);
+  toggleActivity();
   const row = byId(show(),'activity-agent-t1');
   assert(flat(row).includes('优化首页布局'));
   assert(flat(row).some(n=>n?.kind===program.icon));
@@ -235,7 +236,7 @@ console.log('Project tree: icons, live titles, Git counters and empty hint passe
   ps[0].title = 'remote/t1';
   assert(flat(byId(show(),'activity-agent-remote/t1')).includes('Antigravity'));
   assert.equal(requests.length,1,'a remote AGY terminal never uses a local title');
-  toggleActivity(agy);
+  toggleActivity();
   ps[0]=pane; sp[0].tabs[0]=tab;
   list=[]; execStub=hcStub=()=>{};
 }
@@ -254,12 +255,12 @@ for (const id of ['ag-t1', 'ag-t3', 'ag-t4', 'session-split']) {
 }
 assert.equal(presence(byId(nodes,'session-shell')), undefined, 'a shell left after an agent exits is not an open conversation');
 // A session a terminal only attaches to: Herdr reports no agent, so the row takes Claude's state.
-view.sessionOf = { t2:'sAttached' };view.states = { sAttached:'working' };
+view.sessions.sessionOf = { t2:'sAttached' };view.sessions.states = { sAttached:'working' };
 assert.equal(presence(byId(flat(view.render(cx)),'session-shell')), 'Open in Herdr');
 assert(flat(byId(flat(view.render(cx)),'session-shell')).some(n=>n?.kind==='mods/workspace-chrome/spinner.svg'),'an attached session still shows it is working');
-view.states = { sAttached:'blocked' };
+view.sessions.states = { sAttached:'blocked' };
 assert(flat(byId(flat(view.render(cx)),'session-shell')).includes('Needs you'),'and when it wants something');
-view.sessionOf = {};view.states = {};
+view.sessions.sessionOf = {};view.sessions.states = {};
 assert(!flat(byId(flat(view.render(cx)),'session-shell')).some(n=>n?.kind==='mods/workspace-chrome/spinner.svg'),'a session nobody holds stays quiet');
 assert(nodes.includes('Session 3'));assert(nodes.includes('Left agent'));assert(nodes.includes('Right agent'));
 assert(nodes.includes('Needs you'),'blocked speaks up');
@@ -295,7 +296,7 @@ assert(byId(nodes,'pin-t1') && byId(nodes,'visibility-t1') && byId(nodes,'option
     {address:'finished',parent:'t1',state:'live',status:'done',name:'finished worker'},
     {address:'gone',parent:'t1',state:'exited',status:'done'},
     {address:'from-shell',parent:'t2',state:'live',status:'working',name:'shell worker'}];
-  toggleActivity(view);
+  toggleActivity();
   let activity=flat(view.render(cx));
   const subIds = rows => rows.filter(n=>n?.attrs?.id?.startsWith('sub-')).map(n=>n.attrs.id);
   assert.deepEqual(subIds(activity),['sub-kid','sub-grand','sub-rest','sub-finished','sub-from-shell']);
@@ -315,7 +316,7 @@ assert(byId(nodes,'pin-t1') && byId(nodes,'visibility-t1') && byId(nodes,'option
   assert(state.get(KEY).unread.t4);
   byId(activity,'activity-agent-t4').attrs.on_click({},cx);
   assert(!state.get(KEY).unread.t4);
-  toggleActivity(view);
+  toggleActivity();
 }
 byId(nodes,'pin-t1').attrs.on_click({},cx);
 assert.deepEqual(fired('terminal.pin').at(-1)[1],{terminal:'t1',pinned:true});
@@ -567,7 +568,7 @@ console.log('Agents in the tree: rows, focus, sub-agents, peek, pin, fold, count
   assert.equal(fired('mod.open').at(-1)[1].name,'picker');
   inputProps = {};
   env.layout = layout;
-  view.timeline = null;
+  view.sessions.timeline = null;
   view.render(cx);
 }
 
@@ -614,20 +615,20 @@ dragNodes = flat(view.render(cx));
 const moves = fired('space.move').length;
 press(dragNodes,'project-a');
 release(dragNodes);
-assert.equal(view.drag,null);
+assert.equal(view.pointer.held,null);
 assert.equal(state.get('codexy-projects').membership.a,undefined,'pressed and released: nothing moves');
 assert.equal(fired('space.move').length,moves);
 press(dragNodes,'project-a');
 byId(dragNodes,'project-block:b').attrs.on_mouse_move(upper,cx);
 byId(dragNodes,'codexy-projects').attrs.on_hover(false,cx);
-assert.equal(view.drag,null,'leaving the sidebar cancels a drag');
-assert.equal(view.drop,null);
+assert.equal(view.pointer.held,null,'leaving the sidebar cancels a drag');
+assert.equal(view.pointer.drop,null);
 press(dragNodes,'project-a');
 byId(dragNodes,'project-block:b').attrs.on_mouse_move(upper,cx);
 byId(dragNodes,'project-block:a').attrs.on_mouse_move(upper,cx);
-assert.equal(view.drop,null,'back over itself: nowhere to go');
+assert.equal(view.pointer.drop,null,'back over itself: nowhere to go');
 byId(dragNodes,'codexy-projects').attrs.on_mouse_up[1]({},cx);
-assert.equal(view.drag,null,'released outside the list: over');
+assert.equal(view.pointer.held,null,'released outside the list: over');
 dragNodes = flat(view.render(cx));
 const selectedBefore = fired('space.select').length;
 byId(dragNodes,'project-b').attrs.on_click({},cx);
@@ -649,15 +650,15 @@ assert(dragNodes.indexOf(byId(dragNodes,'project-b')) < dragNodes.indexOf(byId(d
   const move=byId(dragNodes,'project-block:a').attrs.on_mouse_move;
   const e={pressed_button:'left',position:{x:71,y:192},local_position:{x:61,y:22},bounds:{height:480,width:270}};
   move(e,cx);
-  assert.equal(view.drop,null,'a small wobble is not a drag');
+  assert.equal(view.pointer.drop,null,'a small wobble is not a drag');
   e.position.y+=30;
   move(e,cx);
-  assert(view.drop.after,'lower half of the heading means after, even when the folder is tall');
+  assert(view.pointer.drop.after,'lower half of the heading means after, even when the folder is tall');
   const follow=byId(dragNodes,'codexy-projects').attrs.on_window_mouse_move;
   follow({...e,local_position:{x:71,y:222}},cx);
   assert(flat(byId(flat(view.render(cx)),'drag-label')).includes('Project B'));
   follow({...e,position:{x:160,y:53}},cx);
-  assert.equal(view.drop,null,'a previous target cannot receive a drop in empty space');
+  assert.equal(view.pointer.drop,null,'a previous target cannot receive a drop in empty space');
   release(dragNodes);
   byId(dragNodes,'project-b').attrs.on_click({},cx);
   assert(!state.get(KEY).folded.b,'a drag never doubles as a click');
@@ -672,7 +673,7 @@ assert.deepEqual(state.get('codexy-projects').sections.map(s=>s.id),['work','pro
 dragNodes = flat(view.render(cx));
 press(dragNodes,'section-work');
 byId(dragNodes,'section-block-work').attrs.on_mouse_move(lower,cx);
-assert.equal(view.drop,null,'a section over itself goes nowhere');
+assert.equal(view.pointer.drop,null,'a section over itself goes nowhere');
 byId(dragNodes,'section-block-projects').attrs.on_mouse_move(lower,cx);
 release(dragNodes);
 assert.deepEqual(state.get('codexy-projects').sections.map(s=>s.id),['projects','work'],'and below it');
@@ -699,7 +700,7 @@ view.shown.add('c');
 dragNodes = flat(view.render(cx));
 press(dragNodes,'session-ctab');
 byId(dragNodes,'session-block-tab').attrs.on_mouse_move(upper,cx);
-assert.equal(view.drop,null,'a live session stays in its project');
+assert.equal(view.pointer.drop,null,'a live session stays in its project');
 release(dragNodes);
 sp.pop();
 // Or straight into a section, out of any project: the row moves, the tab stays in its space.
@@ -708,7 +709,7 @@ dragNodes = flat(view.render(cx));
 const tabMovesBefore = fired('tab.move').length;
 press(dragNodes,'ag-t1');
 byId(dragNodes,'section-work').attrs.on_mouse_move(upper,cx);
-assert.equal(view.drop.key,'head:work','the heading lights up');
+assert.equal(view.pointer.drop.key,'head:work','the heading lights up');
 release(dragNodes);
 assert.equal(state.get('codexy-projects').filedTabs.tab,'work','dropped on a section, a session sits there');
 assert.equal(fired('tab.move').length,tabMovesBefore,'its tab doesn\'t move');
@@ -743,7 +744,7 @@ assert.deepEqual(inWork,['session-block-shell','session-block-tab'],'and it draw
 // Not under another project, and back under its own.
 press(dragNodes,'ag-t1');
 byId(dragNodes,'project-block:b').attrs.on_mouse_move(upper,cx);
-assert.equal(view.drop,null,'another project doesn\'t take it');
+assert.equal(view.pointer.drop,null,'another project doesn\'t take it');
 byId(dragNodes,'project-block:a').attrs.on_mouse_move(upper,cx);
 release(dragNodes);
 assert.equal(state.get('codexy-projects').filedTabs.tab,undefined,'its own project takes it back');
@@ -751,14 +752,14 @@ dragNodes = flat(view.render(cx));
 assert(byId(flat(byId(dragNodes,'project-block:a')),'ag-t1'));
 press(dragNodes,'session-shell');
 byId(dragNodes,'session-block-split').attrs.on_mouse_move(upper,cx);
-assert.equal(view.drop,null,'filed, it has no place among its project\'s rows but the project itself');
+assert.equal(view.pointer.drop,null,'filed, it has no place among its project\'s rows but the project itself');
 byId(dragNodes,'codexy-projects').attrs.on_mouse_up[1]({},cx);
 // Priority: a section still takes it, but the order there isn't the pointer's.
 state.set('codexy-projects',{...state.get('codexy-projects'),sort:'priority'});
 dragNodes = flat(view.render(cx));
 press(dragNodes,'ag-t1');
 byId(dragNodes,'session-block-shell').attrs.on_mouse_move(upper,cx);
-assert(view.drop,'a visible section row is a valid drop target in either sort mode');
+assert(view.pointer.drop,'a visible section row is a valid drop target in either sort mode');
 byId(dragNodes,'section-work').attrs.on_mouse_move(upper,cx);
 release(dragNodes);
 assert.equal(state.get('codexy-projects').filedTabs.tab,'work','the heading still takes it');
@@ -808,7 +809,7 @@ dragNodes = flat(view.render(cx));
 assert(byId(dragNodes,'section-work')&&byId(dragNodes,'project-a'),'with Projects gone, its projects show in the section left');
 byId(workspaceMenu(),'global-add-project').attrs.on_click({},cx);
 assert(fired('codexy-projects.add-project').length);
-addProject(homeSection(state.get(KEY)), view.index);
+addProject(homeSection(state.get(KEY)), view.sessions.index);
 assert.equal(fired('overlay').at(-1)[1].props.section,'work','and new ones go there');
 state.set('codexy-projects',{...state.get('codexy-projects'),sections:[{id:'projects',name:'Projects'},{id:'work',name:'Work'}]});
 
@@ -1018,7 +1019,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
 
   // Before: the way in, and nothing else changes.
   const fresh = screen();
-  fresh.refreshIndex(live);
+  fresh.sessions.refreshIndex(live);
   await settle();
   assert.deepEqual(asked[0].slice(0,2),['python3','-I'],'the store is read with the isolated interpreter');
   assert(asked[0][2].endsWith('mods/codexy-projects/importer.py'));
@@ -1107,7 +1108,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   execStub = async () => ({code:1,stderr:'Traceback\nboom',stdout:''});
   const broken = screen(Main, live);await settle();
   assert(flat(broken.render(cx)).some(n=>typeof n==='string'&&/Could not read Codex, Claude, AGY and Pi.*boom/.test(n)),'a failed read says why');
-  execStub = async (cmd,args) => { asked.push([cmd,...args]);return {code:0,stderr:'',stdout:JSON.stringify(args.at(-1)==='running'?running:args[2]==='resolve'?{...fresh.index,running}:index)}; };
+  execStub = async (cmd,args) => { asked.push([cmd,...args]);return {code:0,stderr:'',stdout:JSON.stringify(args.at(-1)==='running'?running:args[2]==='resolve'?{...fresh.sessions.index,running}:index)}; };
   inputProps = {};
 
   tree = flat(fresh.render(cx));
@@ -1176,13 +1177,13 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
     assert(hasIcon(byId(activity,'activity-history-l1'),'claude'));
     assert.equal(presence(byId(activity,'activity-agent-t4')), 'Open in Herdr');
     assert.equal(presence(byId(activity,'activity-history-h0')), undefined);
-    fresh.sessionOf.t2 = 'h1';
+    fresh.sessions.sessionOf.t2 = 'h1';
     assert(hasIcon(byId(flat(fresh.render(cx)),'activity-tab-shell'),'claude'),'the attached session identifies the program, not its shell');
     const wideWidth = width;
     width = 138;
     assert(hasIcon(byId(flat(fresh.render(cx)),'rail-t2'),'claude'),'the rail identifies the attached agent too');
     width = wideWidth;
-    delete fresh.sessionOf.t2;
+    delete fresh.sessions.sessionOf.t2;
     fresh.render(cx);
     assert.deepEqual(fired('order').at(-1)[1],['t3','t1','t4']);
     state.delete(KEY+'.sessionTabs');
@@ -1195,7 +1196,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
     running = {h2:[1,77]};
     openChat(activity,'activity-history-h2');
     await settle();leaveChat();
-    await fresh.readRunning(running);
+    await fresh.sessions.readRunning(running);
     assert.equal(fired('pane.focus').at(-1)[1].terminal,'t1');
     assert.equal(fired('tab.new').length,tabs,'never resume a second process for the same session');
     assert(!SectionTabs.visibility('tab').hidden,'a saved session linked to an open terminal adds its tab');
@@ -1212,15 +1213,15 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
     assert(!JSON.stringify([...state]).includes(inputValue) && !JSON.stringify([...store]).includes(inputValue));
     assert(flat(chat.render(cx)).includes('recent turn'));
     leaveChat();
-    await fresh.readRunning(running);
+    await fresh.sessions.readRunning(running);
     width = 138;
     assert(byId(flat(fresh.render(cx)),'projects-rail'));
-    toggleActivity(fresh);
+    toggleActivity();
     assert.equal(fired('layout.resize').at(-1)[1].px,319);
     width = 270;
     assert(byId(flat(fresh.render(cx)),'activity-list'));
     const batch = Array.from({length:428},(_,n)=>({past:{id:String(n),kind:'codex'},title:`Item ${n}`}));
-    const page = () => fresh.activityRows(colors,[{label:'Earlier',items:batch}],{now:Date.now()}).flatMap(flat);
+    const page = () => activityRows(fresh, colors,[{label:'Earlier',items:batch}],{now:Date.now()}).flatMap(flat);
     delete fresh.shownHistory['activity:Earlier'];
     let shown = page();
     for (let n=5; n<batch.length; n*=2) {
@@ -1267,7 +1268,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   const countSessions = () => flat(byId(tree,'project-block:/real/repo')).filter(n=>/^(session-block-|history-)/.test(n?.attrs?.id ?? '')).length;
   assert.equal(countSessions(),5,'recent tabs and saved conversations share one limit');
   const extra = Array.from({length:53},(_,i)=>({...index.sessions[0],id:'new-'+i,title:'New '+i,at:2000+i}));
-  fresh.index.sessions.push(...extra);
+  fresh.sessions.index.sessions.push(...extra);
   for (const s of extra) state.get(KEY).picks.sessions[s.id]=true;
   tree = flat(fresh.render(cx));
   assert(byId(tree,'history-new-52'));
@@ -1284,7 +1285,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   byId(flat(fresh.render(cx)),'project-a').attrs.on_click({},cx);
   tree=flat(fresh.render(cx));
   assert.equal(countSessions(),5,'reopening returns to five');
-  fresh.index.sessions.splice(-extra.length);
+  fresh.sessions.index.sessions.splice(-extra.length);
   for (const s of extra) delete state.get(KEY).picks.sessions[s.id];
   tree = flat(fresh.render(cx));
   byId(tree,'more-history:a').attrs.on_click({},cx);
@@ -1388,7 +1389,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
     tree = flat(fresh.render(cx));
     hold(tree,'history-h0');
     byId(tree,'project-block:/real/closed').attrs.on_mouse_move(up,cx);
-    assert.equal(fresh.drop,null,'another project doesn\'t take it');
+    assert.equal(fresh.pointer.drop,null,'another project doesn\'t take it');
     drop(tree);
     // A section takes sessions among its own.
     hold(tree,'history-h0');
@@ -1422,7 +1423,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   const tabs = fired('tab.new').length;
   running = {h2:[1,77]};
   openChat(tree,'history-h2');
-  await settle();leaveChat();await fresh.readRunning(running);
+  await settle();leaveChat();await fresh.sessions.readRunning(running);
   assert.equal(launches.length,starts);
   assert.equal(fired('pane.focus').at(-1)[1].terminal,'t1','already here: focus it');
   assert.equal(fired('tab.new').length,tabs,'and start nothing');
@@ -1436,7 +1437,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   assert.equal(launches.length,starts);
   byId(flat(outsideChat.render(cx)),'another-app').attrs.on_click({},live);
   leaveChat();
-  await fresh.readRunning(running);
+  await fresh.sessions.readRunning(running);
   const warn = fired('overlay').at(-1)[1];
   assert.equal(warn.props.mode,'open-elsewhere');
   assert.equal(fired('tab.new').length,tabs,'nothing starts without an answer');
@@ -1444,9 +1445,9 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   assert(byId(tree,'history-h2'),'it came back once it stopped running here');
   assert(tree.includes('History 3'),'a session open elsewhere stays listed');
   assert.equal(presence(byId(tree,'history-h3')), 'Open in another app');
-  toggleActivity(fresh);
+  toggleActivity();
   assert.equal(presence(byId(flat(fresh.render(cx)),'activity-history-h3')), 'Open in another app');
-  toggleActivity(fresh);
+  toggleActivity();
   inputProps = {...warn.props,overlay:'w'};
   const askPopup = screen();
   let askNodes = flat(askPopup.render(cx));
@@ -1468,7 +1469,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   execStub = conversationExec;
   const previousHc = hcStub;
   {
-    const beforeTerms = terms, saved = fresh.index.sessions.find(s=>s.id==='h0'), kind = saved.kind;
+    const beforeTerms = terms, saved = fresh.sessions.index.sessions.find(s=>s.id==='h0'), kind = saved.kind;
     saved.kind = 'agy';
     terms = [
       {address:'t1',state:'live',pid:1,foreground:{pid:11,argv:['agy']}},
@@ -1483,8 +1484,8 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
       return {code:1};
     };
     running = {h0:[11,1],h1:[33,3]};
-    await fresh.readRunning(running);
-    assert.deepEqual(fresh.here,{h0:'t1',h1:'t3'},'one missing terminal cannot disconnect AGY and Claude');
+    await fresh.sessions.readRunning(running);
+    assert.deepEqual(fresh.sessions.here,{h0:'t1',h1:'t3'},'one missing terminal cannot disconnect AGY and Claude');
     assert.deepEqual(reads,['t4'],'use native foreground data; skip detached workers');
     const linked = flat(fresh.render(cx));
     assert(!byId(linked,'history-h0') && !byId(linked,'history-h1'));
@@ -1504,13 +1505,13 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   }
   execStub = regularExec;
   hcStub = async args => args[1] === 't1' ? {code:1} : previousHc(args);
-  const pendingRead = fresh.readRunning({h2:[3]});
+  const pendingRead = fresh.sessions.readRunning({h2:[3]});
   const [closedTerm] = terms.splice(0, 1);
   await pendingRead;
-  assert.equal(fresh.here.h2, 't3', 'closing one terminal during refresh does not hide the others');
+  assert.equal(fresh.sessions.here.h2, 't3', 'closing one terminal during refresh does not hide the others');
   terms.unshift(closedTerm);
   hcStub = previousHc;
-  await fresh.readRunning({});
+  await fresh.sessions.readRunning({});
 
   // The menus.
   inputProps = {mode:'closed-menu',overlay:'m',project:{folder:'/real/closed',name:'Closed'}};
@@ -1564,7 +1565,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   assert.equal(state.get('codexy-projects').archived.sessions.c1,undefined,'back in use');
   assert.deepEqual(launches.at(-1).slice(-3),['codex','resume','c1']);
   config = state.get('codexy-projects');delete config.adding;state.set('codexy-projects',config);
-  fresh.hovered = null;
+  fresh.pointer.hovered = null;
 
   {
     const old = {list,terms,hcStub}, released = [], prior = fired('pane.close').length;
@@ -1579,7 +1580,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
       return {code:0,stdout:JSON.stringify(args[0]==='read' ? {text:screen,complete:true}
         : {...t,rm:true,foreground:{pid:foreground},status:{app:'codex',state:'idle'},turn:runningTurn})};
     };
-    const sweep = async n => { fresh.idleSweep(live,n*60000);await settle(); };
+    const sweep = async n => { fresh.sessions.idleSweep(live,n*60000);await settle(); };
     await sweep(0);await sweep(30);
     assert.equal(released.length,0,'keep unsent drafts');
     screen = '› ';runningTurn = 2;
@@ -1598,7 +1599,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   }
 
   // An idle agent that's a known session can be archived, which ends it. One at work can't.
-  fresh.here = {h6:'t4',h4:'t1'};fresh.sessionOf = {t4:'h6',t1:'h4'};fresh.running = {h6:[4],h4:[1]};
+  fresh.sessions.here = {h6:'t4',h4:'t1'};fresh.sessions.sessionOf = {t4:'h6',t1:'h4'};fresh.sessions.running = {h6:[4],h4:[1]};
   const agentRow = address => byId(flat(fresh.render(cx)),`ag-${address}`);
   agentRow('t1').attrs.on_hover(true,cx);
   assert(!byId(flat(fresh.render(cx)),'archive-t1'),'not while it\'s working');
@@ -1610,19 +1611,19 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   byId(flat(fresh.render(cx)),'archive-t4').attrs.on_click({},cx);
   assert.equal(fired('pane.close').at(-1)[1].pane,'p4','its pane closes');
   assert.equal(state.get('codexy-projects').archived.sessions.h6,true);
-  assert(!fresh.here.h6&&!fresh.sessionOf.t4&&!fresh.running.h6,'and it counts as closed at once');
+  assert(!fresh.sessions.here.h6&&!fresh.sessions.sessionOf.t4&&!fresh.sessions.running.h6,'and it counts as closed at once');
   assert(state.get('codexy-projects').picks.sessions.h6,'it\'s kept, ticked or not');
   // The last pane of a space can't close, and the project shouldn't: a shell stays behind it.
   const allPanes = [...ps], order = () => calls.slice(mark).map(c=>c[0]).filter(n=>/^(tab|pane|space)\./.test(n));
   ps.length = 0;ps.push(allPanes[3]);
-  fresh.here = {h6:'t4'};fresh.sessionOf = {t4:'h6'};fresh.running = {h6:[4]};
+  fresh.sessions.here = {h6:'t4'};fresh.sessions.sessionOf = {t4:'h6'};fresh.sessions.running = {h6:[4]};
   let mark = calls.length;
   fresh.archiveLive({address:'t4',pane:'p4',tab:'split'});
   assert.deepEqual(order(),['tab.new','pane.close'],'a tab first, or the close fails');
   assert.deepEqual(calls.slice(mark)[0][1],{space:'a',folder:'/repo'});
   // In a space you aren't looking at, you stay where you are.
   sp[0].active = false;sp.push({id:'b',name:'B',machine:null,folder:'/b',active:true,tabs:[]});
-  fresh.here = {h6:'t4'};fresh.sessionOf = {t4:'h6'};
+  fresh.sessions.here = {h6:'t4'};fresh.sessions.sessionOf = {t4:'h6'};
   mark = calls.length;
   fresh.archiveLive({address:'t4',pane:'p4',tab:'split'});
   assert.deepEqual(order(),['tab.new','space.select','pane.close']);
@@ -1634,8 +1635,8 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
     const held = [100,10,1], before = JSON.parse(JSON.stringify(state.get('codexy-projects'))), wereDetails = details;
     const codexIn = (address, pid, fg, id) => ({ address, pid, cwd:'/real/repo', foreground:{ pid:fg, argv:['codex','resume',id] } });
     details = { t1:codexIn('t1',1,10,'h0'), t3:codexIn('t3',3,30,'h2'), t4:codexIn('t4',4,40,'h4') };
-    await fresh.readRunning({ h0:held, h2:held, h4:held });
-    assert.deepEqual(fresh.sessionOf,{ t1:'h0', t3:'h2', t4:'h4' },'every terminal knows its session');
+    await fresh.sessions.readRunning({ h0:held, h2:held, h4:held });
+    assert.deepEqual(fresh.sessions.sessionOf,{ t1:'h0', t3:'h2', t4:'h4' },'every terminal knows its session');
     agentRow('t4').attrs.on_hover(true,cx);
     byId(flat(fresh.render(cx)),'archive-t4').attrs.on_click({},cx);
     const shelf = state.get('codexy-projects').archived.sessions;
@@ -1644,17 +1645,17 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
     details = wereDetails;
     state.set('codexy-projects',before);
   }
-  fresh.here = {};fresh.sessionOf = {};fresh.running = {};fresh.hovered = null;
+  fresh.sessions.here = {};fresh.sessions.sessionOf = {};fresh.sessions.running = {};fresh.pointer.hovered = null;
 
   // A new agent is looked for a few times, not forever.
   asked.length = 0;
   execStub = async (cmd,args) => { asked.push(args);return {code:0,stderr:'',stdout:JSON.stringify(args.at(-1)==='running'?running:index)}; };
-  fresh.indexedAt = Date.now();
-  for (let n = 0; n < 5; n++) fresh.refreshIfDue(live);
+  fresh.sessions.indexedAt = Date.now();
+  for (let n = 0; n < 5; n++) fresh.sessions.refreshIfDue(live);
   await settle();
   const reads = asked.filter(a=>a.at(-1)!=='running').length;
   assert.equal(reads,3,'three tries each');
-  fresh.indexedAt = 0;fresh.refreshIfDue(live);await settle();
+  fresh.sessions.indexedAt = 0;fresh.sessions.refreshIfDue(live);await settle();
   assert.equal(asked.filter(a=>a.at(-1)!=='running').length,4,'then only the slow refresh');
 
   // A background session a terminal only attaches to: Claude's own list carries its state.
@@ -1665,15 +1666,15 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
     {id:'c4',sessionId:'c4-full',kind:'interactive',status:'busy'},
     {id:'c5',kind:'background',state:'working'},
   ])};
-  assert.deepEqual(await fresh.readStates(), { 'c1-full':'working', 'c2-full':'blocked', 'c3-full':'idle' },
+  assert.deepEqual(await fresh.sessions.readStates(), { 'c1-full':'working', 'c2-full':'blocked', 'c3-full':'idle' },
     'working, blocked and idle belong to a session; a bare busy and a missing id do not');
   claudeExec = {code:1,stderr:'claude: no such help',stdout:''};
-  assert.deepEqual(await fresh.readStates(), {}, 'a CLI that fails is no state at all');
+  assert.deepEqual(await fresh.sessions.readStates(), {}, 'a CLI that fails is no state at all');
   claudeExec = {code:0,stdout:'[]',stderr:''};
 
   // Add project: open at once on what's known, then what's nearby as it's read.
   tree = flat(fresh.render(cx));
-  addProject(homeSection(state.get(KEY)), fresh.index);
+  addProject(homeSection(state.get(KEY)), fresh.sessions.index);
   const add = fired('overlay').at(-1)[1];
   assert.equal(add.props.mode,'add-project');
   assert.equal(add.props.section,'projects');
@@ -1775,7 +1776,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   list = ps.filter(p=>p.tab!=='shell').map(p=>agentOf(p.terminal,p.pane,p.tab,'idle','Live '+p.terminal,{name:'Agent',agent:true}));
   const mount = () => {const v = screen();v.shown.add('a');return v;};
   let side=mount();
-  side.setIndex(index);await side.readRunning(index.running);
+  side.sessions.setIndex(index);await side.sessions.readRunning(index.running);
   const draw = () => flat(side.render(cx));
   const section = id => flat(byId(draw(),'section-block-'+id));
   const close = tab => {
@@ -1800,7 +1801,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   assert.equal(presence(first),undefined,'closed history is not marked open');
   assert(byId(flat(byId(draw(),'project-block:/repo')),'history-first'));
   assert(!read().picks.sessions.unrelated,'no folder-wide import');
-  side.placeSession({kind:'tab',id:'pair'},'later',['other','pair']);draw();
+  side.pointer.placeSession({kind:'tab',id:'pair'},'later',['other','pair']);draw();
   assert(!read().picks.sessions.right,'before native confirmation nothing new is selected');
   close('pair');
   assert.deepEqual(section('later').filter(n=>n?.attrs?.id?.startsWith('history-')).map(n=>n.attrs.id),
@@ -1819,10 +1820,10 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   assert.equal(presence(byId(section('later'),'history-right')),undefined,'closing again leaves one saved row');
   const latest={...index, running:{last:[5]}};
   execStub=async ()=>({code:0,stdout:JSON.stringify(latest)});
-  assert(!side.sessionOf.t5,'a newly started CLI has not been indexed yet');
+  assert(!side.sessions.sessionOf.t5,'a newly started CLI has not been indexed yet');
   const requestClose = async (id, duringRead) => {
     let task;
-    side.refreshIndex({...cx,spawn:fn=>{task=fn(cx);}},id);
+    side.sessions.refreshIndex({...cx,spawn:fn=>{task=fn(cx);}},id);
     duringRead?.();
     await task;
   };
@@ -1850,7 +1851,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   inputProps={};
   assert.equal(fired('codexy-projects.close-session-last-tab').length,1);
   await requestClose('last-tab');draw();
-  assert.equal(side.sessionOf.t5,'last','refresh the identity of a new agent before closing');
+  assert.equal(side.sessions.sessionOf.t5,'last','refresh the identity of a new agent before closing');
   assert.deepEqual(fired('tab.close').at(-1),['tab.close',{id:'last-tab'}]);
   assert.deepEqual(read(),beforeCancel,'cancelling native confirmation keeps the project intact');
   // A hidden window can finish loading its index without rendering a frame before native close.
@@ -1885,8 +1886,8 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   terms=ps.map((p,i)=>({address:p.terminal,pid:i+1,created_ms:100,state:'live',reported:true,turn:2,status:'idle',report:{app:'codex'},
     argv:['zsh','-l'],title:p.title,cwd,foreground:{pid:i+11,argv:['codex','--no-daemon',...(i?[]:['resume',fix.id])]}}));
   Object.assign(terms[0],{name,labels:{[KEY]:digest.id,'herdr.tab':tab}});
-  const side = screen();side.shown.add('a');side.setIndex(index);
-  await side.readRunning(index.running);
+  const side = screen();side.shown.add('a');side.sessions.setIndex(index);
+  await side.sessions.readRunning(index.running);
   const draw=()=>flat(side.render(cx));
   let tree=draw();
   assert.equal(tree.filter(x=>x===digest.title).length,1,'the old tab name must not impersonate the saved session');
@@ -1897,8 +1898,8 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   const detail=terms[1].foreground;
   terms[1].foreground=null;
   hcStub=async()=>({code:1});
-  await side.readRunning(index.running);draw();
-  assert.equal(side.sessionOf.t2,fresh.id,'a failed detail read must not discard a verified ID from the same terminal');
+  await side.sessions.readRunning(index.running);draw();
+  assert.equal(side.sessions.sessionOf.t2,fresh.id,'a failed detail read must not discard a verified ID from the same terminal');
   terms[1].foreground=detail;
   SectionTabs.open(tab);
   inputProps={mode:'section-tabs'};
@@ -1906,16 +1907,16 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   const stored = store.get('import');store.delete('import');
   assert(flat(byId(flat(strip.render(cx)),'tab-'+tab)).includes(fix.title),'the strip has its own local storage');
   store.set('import',stored);inputProps={};
-  toggleActivity(side);
+  toggleActivity();
   assert(flat(byId(draw(),'activity-agent-t1')).includes(fix.title));
-  toggleActivity(side);
+  toggleActivity();
   sp[0].tabs[0].name='My manual name';
   assert(flat(byId(draw(),'ag-t1')).includes('My manual name'));
   assert.deepEqual(state.get(KEY+'.linkedTitles'),{});
   sp[0].tabs[0].name=digest.title;
-  side.placeSession({kind:'tab',id:'new'},'later',['new']);draw();
+  side.pointer.placeSession({kind:'tab',id:'new'},'later',['new']);draw();
   terms[1].title='';
-  await side.readRunning(index.running);draw();
+  await side.sessions.readRunning(index.running);draw();
   sp[0].tabs.pop();terms.pop();ps.pop();list.pop();tree=draw();
   assert(byId(flat(byId(tree,'section-block-later')),'history-'+fresh.id),'keep verified history through a transient lookup gap');
   assert.equal(state.get(KEY).kept[fresh.id].name,undefined);

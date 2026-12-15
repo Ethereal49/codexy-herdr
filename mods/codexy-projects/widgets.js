@@ -5,6 +5,7 @@ import { MOD } from './profile.mjs';
 
 export const icon = (name, size = 14) => svg(['activity', 'inbox', 'more', 'sort', 'unarchive'].includes(name) ? `mods/${MOD}/assets/${name}.svg` : `mods/workspace-chrome/${name}.svg`).size(size).flex_none();
 export const programIcon = (p, size, color) => !p?.icon ? null : p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).size(size).flex_none();
+export const STATUS_WORD = { blocked: 'need you', done: 'done', working: 'working', idle: 'idle' };
 export const HERE = 'Open in Herdr';
 export const ELSEWHERE = 'Open in another app';
 export function sessionIcon(t, pic, presence) {
@@ -17,7 +18,7 @@ export function sessionIcon(t, pic, presence) {
 export const stop = (_e, cx) => cx.stop_propagation();
 export function hoverable(view, el, key) {
   return el.on_hover((on, cx) => {
-    if (view.drag?.active) return;
+    if (view.held?.active) return;
     if (on) view.hovered = key;
     else if (view.hovered === key) view.hovered = null;
     cx.notify();

@@ -4,10 +4,10 @@ import { spaces, panes, focused, theme, run, layout, nextCommand } from 'herdr';
 import { sessionName } from '../model.mjs';
 import { config } from '../preferences.js';
 import { icon, stop } from '../widgets.js';
-import { popup } from '../dialogs/open.js';
-import { linkedPanes } from '../sessions/titles.js';
-import { deskPage, toggleHome, sidebarWidth, toggleSidebar, toggleActivity } from './pages.js';
 import SectionTabs from './tabs.js';
+import { deskPage, toggleHome, sidebarWidth, toggleSidebar, toggleActivity } from './pages.js';
+import { linkedPanes } from '../sessions/titles.js';
+import { popup } from '../dialogs/open.js';
 
 export default class Navigation {
   init(_, cx) {
@@ -78,7 +78,7 @@ export default class Navigation {
     return div().id('herdr-brand').size_full().relative().bg(t.chrome)
       .on_window_mouse_up('back', () => this.navigate(-1))
       .on_window_mouse_up('forward', () => this.navigate(1))
-      .child(button('sidebar-toggle',80,5,narrow ? 'Expand sidebar' : 'Collapse sidebar',() => toggleSidebar()).child(icon('sidebar',18)))
+      .child(button('sidebar-toggle',80,5,narrow ? 'Expand sidebar' : 'Collapse sidebar',toggleSidebar).child(icon('sidebar',18)))
       .child(arrow(-1)).child(arrow(1))
       .child(button('herdr-icon',6,49,'Home',toggleHome).child(image('frame/welcome/herdr.png').size(21).rounded(5)))
       .child(h_flex().id('herdr-menu').absolute().top(49).left(38).h(32).gap(5).items_center().rounded(6)
@@ -86,7 +86,7 @@ export default class Navigation {
         .cursor_pointer().tooltip('Workspace menu').hover(el=>el.bg(t.hover))
         .on_click(() => popup({mode:'workspace-menu'})).child('Herdr')
         .when(width >= 200,el=>el.child(icon('chevron-down',14).text_color(t.muted))))
-      .when(!narrow,el=>el.child(button('toggle-activity',width-78,49,(activity ? 'Projects' : 'Activity')+' view   ⌥⌘U',()=>toggleActivity(this))
+      .when(!narrow,el=>el.child(button('toggle-activity',width-78,49,(activity ? 'Projects' : 'Activity')+' view   ⌥⌘U',toggleActivity)
         .when(activity,b=>b.bg(t.accent+'38').text_color(t.accent)).child(icon('activity',17)))
         .child(button('header-search',width-41,49,'Search   ⌘P',()=>run('mod.open',{name:'picker'})).child(icon('search',17))));
   }
