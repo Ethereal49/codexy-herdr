@@ -26,7 +26,7 @@ const toml = (over = {}) => [
 
 const parsed = text => JSON.parse(execFileSync(ORACLE ? 'python3' : PY, ['-I', '-c', ORACLE
   ? 'import json,sys,tomllib;print(json.dumps(tomllib.loads(sys.stdin.read())))'
-  : `import json,sys;sys.path.insert(0,${JSON.stringify(dirname(SCAN))});import scan;print(json.dumps(scan.strict_toml(sys.stdin.read())))`], { input: text, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }));
+  : `import json,sys;sys.path.insert(0,${JSON.stringify(dirname(SCAN))});from sources import automation;print(json.dumps(automation.strict_toml(sys.stdin.read())))`], { input: text, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }));
 
 const sql = (home, q) => execFileSync('sqlite3', [join(home, '.codex', 'sqlite', 'codex.db'), q], { encoding: 'utf8' }).trim();
 
@@ -215,11 +215,11 @@ test('this mod reads a file exactly as a real TOML parser does, and rejects what
 import json, sys, tomllib
 sys.path.insert(0, ${JSON.stringify(dirname(SCAN))})
 sys.dont_write_bytecode = True
-import scan
+from sources import automation
 for text in json.load(sys.stdin):
     try: want = tomllib.loads(text)
     except ValueError: want = 'rejected'
-    try: got = scan.strict_toml(text)
+    try: got = automation.strict_toml(text)
     except ValueError: got = 'rejected'
     if want != got: print(json.dumps({'text': text, 'tomllib': want, 'mine': got}, ensure_ascii=False))
 `;
@@ -238,9 +238,9 @@ for text in json.load(sys.stdin):
 });
 
 test('what it can\'t represent it refuses, not guesses', () => {
-  const r = spawnSync(PY, ['-I', '-c', `import sys;sys.path.insert(0,${JSON.stringify(dirname(SCAN))});sys.dont_write_bytecode=True;import scan
+  const r = spawnSync(PY, ['-I', '-c', `import sys;sys.path.insert(0,${JSON.stringify(dirname(SCAN))});sys.dont_write_bytecode=True;from sources import automation
 for t in ['[table]\\nkey = 1\\n', 'a.b = 1\\n', 'a = 1.5\\n', 'a = 2026-01-01\\n']:
-    assert scan.parse_toml(t) == (None, True), t`], { encoding: 'utf8' });
+    assert automation.parse_toml(t) == (None, True), t`], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
 });
 

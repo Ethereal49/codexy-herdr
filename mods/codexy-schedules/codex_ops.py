@@ -11,7 +11,7 @@ read, and is checked before it lands, so a stale panel or a bad edit leaves the 
   codex_ops.py edit <id> <sha> <json>      set any of name, prompt, rrule, notification_policy
   codex_ops.py repair <id> <sha>           make a file the app can't parse readable again
   codex_ops.py delete <id> <sha>           remove it, keeping a copy under schedules/removed
-  codex_ops.py run <id>                    run it now, leaving its state and schedule alone
+  codex_ops.py run <id> [sha]              run it now, leaving its state and schedule alone
 """
 import json
 import os
@@ -21,14 +21,18 @@ import subprocess
 import sys
 import time
 import uuid
+from contextlib import closing
+from pathlib import Path
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import scan  # noqa: E402
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from sources import HOME, running
+from sources.automation import digest, heal, parse_toml, strict_toml
+from sources.codex import DB, ROOT
 
-STATE = os.path.join(os.environ.get("HERDR_APP_HOME") or os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(scan.HOME, ".config"), "herdr-app"), "codexy-schedules")
-ROOT = os.path.join(scan.CODEX, "automations")
-DB = os.path.join(scan.CODEX, "sqlite", "codex.db")
+APP = os.environ.get("HERDR_APP_HOME") or os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "herdr-app")
+STATE = os.path.join(APP, HERE.name)
 EDITABLE = {"name", "prompt", "rrule", "notification_policy"}
 STATUSES = {"pause": "PAUSED", "resume": "ACTIVE"}
 
@@ -59,7 +63,7 @@ def raw(task, sha=None):
             text = f.read()
     except OSError:
         raise Refused(f"{task} is no longer in the Codex app") from None
-    if sha is not None and scan.digest(text) != sha:
+    if sha is not None and digest(text) != sha:
         raise Refused(f"{task} changed since this panel read it. Look again and retry.")
     return text
 
@@ -67,7 +71,7 @@ def raw(task, sha=None):
 def read(task, sha=None):
     """(the raw text, its settings, whether the app can't parse the file as it stands)."""
     text = raw(task, sha)
-    data, broken = scan.parse_toml(text)
+    data, broken = parse_toml(text)
     if data is None:
         raise Refused(f"{task}: its file can't be read, even with its strings repaired")
     return text, data, broken
@@ -95,7 +99,7 @@ def write(task, text, data, changes):
     result = set_keys(text, stamped)
     want = {k: v for k, v in {**data, **stamped}.items() if v is not None}
     try:
-        same = scan.strict_toml(result) == want
+        same = strict_toml(result) == want
     except ValueError:
         same = False
     if not same:
@@ -107,29 +111,27 @@ def write(task, text, data, changes):
     os.replace(tmp, path)
 
 
+def open_runs():
+    return sqlite3.connect(Path(DB).as_uri() + "?mode=rw", uri=True, timeout=5)
+
+
 def change_runs(sql, args):
-    db = sqlite3.connect(DB, timeout=5)
-    try:
-        with db:
-            return db.execute(sql, args).rowcount
-    finally:
-        db.close()
-
-
-def pause_runs(task):
-    """What the app does on pausing. Its 30-second check skips paused files, so it never does this
-    itself, and a row left active with a time in the past would run the moment the task is resumed."""
-    change_runs("update automations set status = 'PAUSED', next_run_at = null, next_run_nominal_at = null where id = ?", (task,))
+    with closing(open_runs()) as db, db:
+        return db.execute(sql, args).rowcount
 
 
 def set_status(task, sha, status):
     text, data, broken = read(task, sha)
     if broken:
         raise Refused(f"{task}: the app can't read this file. Fix the file first.")
-    if data.get("status") != status:
-        write(task, text, data, {"status": status})
     if status == "PAUSED":
-        pause_runs(task)
+        # The app ignores paused files. Clear the old turn or it will fire on resume.
+        with closing(open_runs()) as db, db:
+            db.execute("update automations set status = 'PAUSED', next_run_at = null, next_run_nominal_at = null where id = ?", (task,))
+            if data.get("status") != status:
+                write(task, text, data, {"status": status})
+    elif data.get("status") != status:
+        write(task, text, data, {"status": status})
     return {"status": status}
 
 
@@ -153,7 +155,7 @@ def repair(task, sha):
     text, data, broken = read(task, sha)
     if not broken:
         return {"repaired": False}
-    write(task, scan.heal(text), data, {})
+    write(task, heal(text), data, {})
     return {"repaired": True}
 
 
@@ -162,9 +164,10 @@ def delete(task, sha):
     folder = os.path.dirname(path_of(task))
     copy = os.path.join(STATE, "removed", f"{task}-{now_ms()}")
     shutil.copytree(folder, copy)
-    # The file goes first: the app recreates a database row from a file, and ignores a row without one.
-    shutil.rmtree(folder)
-    change_runs("delete from automations where id = ?", (task,))
+    with closing(open_runs()) as db, db:
+        db.execute("delete from automations where id = ?", (task,))
+        raw(task, sha)
+        shutil.rmtree(folder)
     return {"deleted": True, "copy": copy}
 
 
@@ -174,11 +177,11 @@ def heartbeat(task, prompt, now):
     return f"<heartbeat>\n  <automation_id>{task}</automation_id>\n  <current_time_iso>{stamp}</current_time_iso>\n  <instructions>\n{prompt}\n  </instructions>\n</heartbeat>\n"
 
 
-def run(task):
+def run(task, sha=None):
     """Into the thread's queue, whatever state the task is in. Whoever has the thread takes it: the app
     or a terminal when it's free, and the daemon straight away if nobody has it. Asking the app's own
     scheduler left a thread the app hadn't opened waiting 5 minutes once and over 10 another time."""
-    _, data, broken = read(task)
+    _, data, broken = read(task, sha)
     if broken:
         raise Refused(f"{task}: the app can't read this file. Fix the file first.")
     if data.get("kind") == "heartbeat" and data.get("target_thread_id"):
@@ -187,7 +190,7 @@ def run(task):
     # Clearing the nominal time stops the app skipping the run that was already scheduled next.
     if data.get("status") != "ACTIVE":
         raise Refused(f"{task} starts its own session, which only the ChatGPT app can do. Resume it first.")
-    if not scan.running("ChatGPT"):
+    if not running("ChatGPT"):
         raise Refused(f"{task} starts its own session, which only the ChatGPT app can do. Open the app and retry.")
     if not change_runs("update automations set next_run_at = ?, next_run_nominal_at = null where id = ?", (now_ms(), task)):
         raise Refused(f"{task}: the app hasn't taken this task in yet. Try again in a few minutes.")
@@ -198,7 +201,10 @@ def queue(task, data, now):
     sent = subprocess.run(["codex", "queue", "--thread", data["target_thread_id"], "--message", heartbeat(task, data.get("prompt", ""), now), "--resume"], capture_output=True, text=True, timeout=60)
     if sent.returncode != 0:
         raise Refused((sent.stderr or sent.stdout).strip()[:300] or "codex queue failed")
-    change_runs("update automations set last_run_at = ? where id = ?", (now, task))
+    try:
+        change_runs("update automations set last_run_at = ? where id = ?", (now, task))
+    except sqlite3.Error as e:
+        return {"via": "queue", "warning": f"Queued, but the run time was not recorded: {e}"}
     return {"via": "queue"}
 
 
@@ -214,7 +220,7 @@ def main(argv):
         elif command == "delete":
             result = delete(argv[2], argv[3])
         elif command == "run":
-            result = run(argv[2])
+            result = run(*argv[2:])
         else:
             sys.exit(__doc__)
     except Refused as e:

@@ -1,7 +1,7 @@
 import { scheduleError } from '../calendar.mjs';
 import { rruleFromSchedule, scheduleFromRrule } from '../rrule.mjs';
 import { heldBy, sessionChoices, threadName } from '../targets.mjs';
-import { editTask, newTask, takeover } from '../tasks.mjs';
+import { editTask, newTask, pause, takeover } from '../tasks.mjs';
 import { notify, panes, theme } from 'herdr';
 import { InputState, TextareaState, v_flex } from 'gpui-base';
 import { change, codexOp, load, scan as readScan, update } from '../store.js';
@@ -161,36 +161,42 @@ export default class Panel {
     await this.reload(cx);
   }
 
-  // The Herdr task is written first: if pausing the original then fails, it's taken back out, and
-  // nothing runs twice either way.
+  // Reserve the automation before stopping the old clock. Only one clock may be active.
   async takeOver(a, input, now) {
     const task = takeover(a, input, now, `c${now.toString(36)}`);
-    await change(tasks => [...tasks, task]);
+    await change(tasks => {
+      if (tasks.some(t => t.from?.id === a.id)) throw new Error('Herdr already has this schedule');
+      return [...tasks, { ...task, status:'paused' }];
+    });
     try {
       await codexOp('pause', a.id, a.sha);
     } catch (e) {
       await change(tasks => tasks.filter(x => x.id !== task.id));
       throw e;
     }
+    if (task.status === 'active') await update(task.id, x => ({ ...x, status:'active' }));
     this.open = `herdr:${task.id}`;
   }
 
-  // The original carries on in the state this task was in, and the Herdr task goes.
   async handBack(r) {
-    if (r.state === 'active') await codexOp('resume', r.from.id, r.original.sha);
+    if (r.state === 'active') {
+      const stopped = await update(r.id, t => t.status === 'active' ? pause(t) : null);
+      if (!stopped) throw new Error('Schedule changed. Reopen the task.');
+      await codexOp('resume', r.from.id, r.original.sha);
+    }
     await change(tasks => tasks.filter(x => x.id !== r.id));
     this.open = `codex:${r.from.id}`;
   }
 
   async runCodex(r) {
     const held = heldBy(r.codex, liveCodex());
-    const { via } = await codexOp('run', r.id);
+    const { via, warning } = await codexOp('run', r.id, r.codex.sha);
     notify({
       title: `Run now: ${r.name}`,
-      body: via === 'app' ? 'The Codex app starts it in about 30 seconds.'
+      body: warning ?? (via === 'app' ? 'The Codex app starts it in about 30 seconds.'
         : held ? `Sent to the terminal showing this thread, ${held.address}.`
-        : 'Queued. It starts once the thread is free.',
-      level: 'info',
+        : 'Queued. It starts once the thread is free.'),
+      level: warning ? 'warning' : 'info',
     });
   }
 
@@ -199,5 +205,4 @@ export default class Panel {
     const body = this.mode === 'new' ? renderForm(this) : this.mode === 'edit' ? renderEdit(this) : renderList(this);
     return v_flex().id('schedules-panel').w_full().h(PANEL_HEIGHT).min_h(0).bg(t.popover).text_color(t.foreground).text_size(12.8).child(body);
   }
-
 }
