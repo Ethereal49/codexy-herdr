@@ -84,6 +84,7 @@ transcript('-app', 'agent-abc', [said(app, 'old style sub-agent')]);
 symlinkSync(join(claude, 'projects', '-app'), join(claude, 'projects', '-app-again'));
 mkdirSync(join(claude, 'sessions'));
 writeFileSync(join(claude, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: id(20) }));
+writeFileSync(join(claude, 'sessions', '654321.json'), JSON.stringify({ pid: 999999, sessionId: id(21) }));
 writeFileSync(join(claude, 'sessions', 'dead.json'), JSON.stringify({ pid: 999999, sessionId: id(21) }));
 
 const contents = root => readdirSync(root, { recursive: true }).sort().flatMap(f => {
@@ -118,6 +119,7 @@ assert.deepEqual(run('resume-candidates','codex','',app,''),[]);
 assert.deepEqual(run('resume-candidates','codex','',api,'thread 2 | Api'),[id(2)],'a CLI thread can have a title but no name');
 assert.deepEqual(run('resume-candidates', 'codex', '', "No such folder's path", ''), []);
 assert.deepEqual(run('resume-candidates', 'claude', String(process.pid), '', ''), [id(20)]);
+assert.deepEqual(run('resume-candidates', 'claude', '654321', '', ''), [], 'the file must name the same owner');
 assert.equal(run('transcript-cwd', id(20)), app);
 assert.deepEqual([...contents(codex), ...contents(claude)], before, 'neither store changes');
 

@@ -268,3 +268,63 @@ test('reject stale shells, running agents, unkept terminals and malformed AGY re
   await resume.tick();
   assert.deepEqual(sent, []);
 });
+
+test('an AGY lock change must not inherit another conversation’s working folder', async () => {
+  const terms = [{...shell('t1'),created_ms:33,foreground:{pid:123,name:'agy',cwd}}];
+  const {resume,sent,bindings,locks} = fixture(terms);
+  bindings.t1 = {kind:'agy',sid:one,cwd:'/previous',created_ms:33,pid:42,fg:123};
+  locks[123] = two;
+  await resume.tick();
+  terms[0] = {...shell('t1',87),created_ms:33};
+  await resume.tick();
+  assert.deepEqual(sent,[['send','t1',cd+'agy --conversation '+two]]);
+});
+
+test('a new Claude foreground cannot reuse the last process’s record while waiting for identification', async () => {
+  const terms = [{...shell('t1'),created_ms:33,foreground:{pid:123,name:'claude',cwd}}];
+  const {resume,sent,bindings,restart} = fixture(terms);
+  bindings.t1 = {kind:'claude',sid:one,cwd,created_ms:33,pid:42,fg:123};
+  await resume.tick();
+  assert.equal(resume.seen.t1.sid,one);
+  terms[0].foreground.pid = 124;
+  await resume.tick();
+  const next = await restart();
+  terms[0] = {...shell('t1',87),created_ms:33};
+  await next.tick();
+  assert.deepEqual(sent,[]);
+});
+
+test('switching from an agent to an unrelated program does not resurrect it after restart', async () => {
+  const terms = [{...shell('t1'),created_ms:100,foreground:{pid:45,name:'vim',argv:['vim']}}];
+  const {resume,sent} = fixture(terms);
+  resume.seen.t1 = {kind:'agy',pid:42,created_ms:100,fg:43,sid:one,cwd};
+  await resume.tick();
+  terms[0] = {...shell('t1',80),created_ms:100};
+  await resume.tick();
+  assert.deepEqual(sent,[]);
+});
+
+test('legacy Pi identifies an explicit session file and refuses conflicting flags', async () => {
+  const terms = [
+    {...shell('t1'),foreground:{name:'pi',pid:123,cwd,argv:['pi','--session','/folder/date_'+two+'.jsonl']}},
+    {...shell('t2'),foreground:{name:'pi',pid:124,cwd,argv:['pi','--session',one,'--session',two]}},
+  ];
+  const {resume,sent} = fixture(terms,{core:'0.1.22'});
+  await resume.tick();
+  terms.splice(0,2,shell('t1',99),shell('t2',98));
+  await resume.tick();
+  assert.deepEqual(sent,[['send','t1',cd+'pi --session '+two]]);
+});
+
+test('an unanswered shell check is retried before any command is attempted', async () => {
+  const terms = [shell('t1',80)];
+  const detail = [];
+  const {resume,sent} = fixture(terms,{detail});
+  resume.seen.t1={kind:'agy',pid:42,sid:one,cwd};
+  await resume.tick();
+  assert.deepEqual(sent,[]);
+  detail.push(terms[0]);
+  await resume.tick();
+  await resume.tick();
+  assert.deepEqual(sent,[['send','t1',cd+'agy --conversation '+one]]);
+});
