@@ -107,3 +107,10 @@ with sqlite3.connect(sys.argv[1]) as db:
   env.PATH = home+':'+env.PATH;
   assert.equal(read({t1:{kind:'codex',pid:404}}).t1.sid,sid);
 });
+
+test('An unrelated file ending in a Pi ID is not its transcript', t=>{
+  const {write,read} = fixture(t);
+  write('.pi/agent/sessions/demo/copy-'+sid+'.jsonl',
+    {type:'message',message:{role:'assistant',content:[{type:'toolCall',name:'Read',id:'a'}]}});
+  assert.deepEqual(read({p:{kind:'pi',sid}}).p,{});
+});

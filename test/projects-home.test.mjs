@@ -266,3 +266,20 @@ test('A rejected launch ID cannot repopulate Home with the wrong tool calls', as
   await Promise.all(jobs);
   assert(draw().includes('—'),'an unknown current thread should have no call');
 });
+
+test('Home never reuses a tool source when a shell starts another process', () => {
+  const { ui, cx, view, state, screen, ps } = workspace();
+  const term = {address:'t1',pid:12,created_ms:400,state:'live',status:'working',reported:true,
+    program:ps[0].program,foreground:{pid:45}};
+  ui.terms = [term];
+  view.render(cx);
+  state.set(KEY+'.sessions',{t1:'old'});
+  state.set(KEY+'.bindings',{t1:{kind:'codex',pid:12,fg:44,created_ms:400,sid:'old'}});
+  ui.inputProps = {mode:'home'};
+  const page = screen();
+  page.render(cx);
+  assert(!page.toolSources.some(s => s.sid === 'old'));
+  state.set(KEY+'.bindings',{t1:{kind:'codex',pid:12,fg:45,created_ms:400,sid:'new'}});
+  page.render(cx);
+  assert.equal(page.toolSources[0].sid,'new');
+});
