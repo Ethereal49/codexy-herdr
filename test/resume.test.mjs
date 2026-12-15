@@ -8,7 +8,7 @@ const cwd = "/project/owner's work";
 const cd = "cd -- '/project/owner'\\''s work' && ";
 const shell = (address, pid = 42) => ({ address, state: 'live', keep: true, pid, foreground: { name: 'zsh', pid } });
 
-function fixture(terms, { core = '0.1.23', pi = '1.10.0', detail = terms, afterWrite } = {}) {
+function fixture(terms, { core = '0.1.23', pi = '1.10.0', detail = terms, afterWrite, readLocks } = {}) {
   const sent = [], locks = {}, lookups = [], bindings = {};
   let stored = null;
   const result = data => ({ code: 0, stdout: JSON.stringify(data) });
@@ -23,7 +23,7 @@ function fixture(terms, { core = '0.1.23', pi = '1.10.0', detail = terms, afterW
     if (program === 'ls') return { code: 0, stdout: 'date_' + one + '.jsonl\n' };
     if (program === 'python3' && args[2] === 'agy-sessions') {
       lookups.push(args.slice(3));
-      return result(locks);
+      return result(readLocks ? readLocks() : locks);
     }
     throw new Error('Unexpected command: ' + program + ' ' + args);
   };
@@ -201,6 +201,25 @@ test('AGY never restores an old conversation after the process loses its unique 
   terms[0] = shell('t1', 99);
   await resume.tick();
   assert.deepEqual(sent, []);
+});
+
+test('an unavailable lock scan preserves only the same AGY foreground', async () => {
+  const terms = [51,52].map((pid, i) => ({
+    ...shell('t'+i), created_ms:100, foreground:{name:'agy', pid, cwd},
+  }));
+  let online = true;
+  const {resume, sent, restart} = fixture(terms, { readLocks() {
+    if (!online) throw new Error('lsof timed out');
+    return {51:one, 52:two};
+  } });
+  await resume.tick();
+  online = false;
+  terms[1].foreground.pid = 59;
+  await resume.tick();
+  const next = await restart();
+  terms.forEach((t, i) => { terms[i] = {...shell(t.address, 80+i), created_ms:100}; });
+  await next.tick();
+  assert.deepEqual(sent,[['send','t0',cd+'agy --conversation '+one]]);
 });
 
 test('native Pi resume owns both the initial shell and the running editor, including old saved records', async () => {

@@ -47,7 +47,7 @@ export async function identify(t, kind, rec, { bindings, agy, local }) {
   let cwd = t.foreground?.cwd || t.cwd || null;
   let sid;
   if (kind === 'agy') {
-    if (!agy || !fg) return rec;
+    if (!agy || !fg) return sameProcess(t, kind, rec) ? rec : undefined;
     sid = agy[fg];
   } else if (kind === 'pi') {
     sid = await legacyPi(t, cwd, local);
@@ -67,6 +67,6 @@ export async function identify(t, kind, rec, { bindings, agy, local }) {
   else if (kind === 'claude') cwd = await index('transcript-cwd', sid).catch(() => null) ?? cwd;
   const record = { kind, sid, pid:t.pid, created_ms:t.created_ms, cwd };
   if (kind === 'codex') Object.assign(record, { verified:true, fg:link.fg });
-  if (kind === 'claude') record.fg = fg ?? link?.fg;
+  if (kind === 'claude' || kind === 'agy') record.fg = fg ?? link?.fg;
   return Object.keys(record).every(key => record[key] === rec?.[key]) ? rec : record;
 }

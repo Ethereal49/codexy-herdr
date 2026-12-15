@@ -20,7 +20,7 @@ export function requestedId(k, kind, sessions = []) {
   const argv = k.foreground?.argv ?? k.argv ?? [];
   const flag = kind === 'claude' && argv.includes('attach') ? 'attach' : resumeFlag[kind];
   const at = argv.indexOf(flag);
-  if (at < 0) return null;
+  if (at < 0 || at !== argv.lastIndexOf(flag)) return null;
   const arg = argv[at + 1];
   if (kind === 'pi' && arg?.endsWith('.jsonl')) return arg.match(/_([a-f0-9-]{36})\.jsonl$/)?.[1];
   if (flag === 'attach' && /^[0-9a-f]{8,}$/.test(arg)) {

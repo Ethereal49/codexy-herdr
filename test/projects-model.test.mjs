@@ -462,6 +462,13 @@ test('Merge and filter the import, place history, archive and resolve live owner
   assert.deepEqual(folderChoices({ known:nested, open:[] }).map(c => c.name), ['inner','my-tools','tools'], 'no query, no reordering');
 });
 
+test('conflicting Pi launch IDs cannot mark the wrong history row as open', () => {
+  const rows = ['left', 'right'].map(id => ({id, kind:'pi'}));
+  const pi = {address:'t1', pid:45, argv:['pi','--session','left','--session','right']};
+  assert.deepEqual(resolveSessions({}, [pi], rows).here, {});
+  assert.deepEqual(resolveSessions({right:[45]}, [pi], rows).here, {right:'t1'});
+});
+
 test('Closing a CLI-only tab retains the chosen project and section', () => {
   const config=defaults(), folder='/cli/only', tab='tab', space='space';
   config.sections.push({id:'work',name:'Work'});
