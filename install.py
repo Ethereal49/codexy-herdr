@@ -18,7 +18,7 @@ SKILL = Path("skills/codexy-schedule")
 
 
 def target(name):
-    root = CODEX if SKILL in name.parents else APP
+    root = CODEX if name == SKILL or SKILL in name.parents else APP
     path = root
     for part in name.parts:
         path = path / part
@@ -29,6 +29,27 @@ def target(name):
 
 def contents(path):
     return path.read_bytes() if path.exists() else None
+
+
+def layout_mods(block):
+    yield block.get("content", {}).get("mod")
+    for child in block.get("children", []):
+        yield from layout_mods(child)
+
+
+def is_codexy(group):
+    if group == LAYOUT:
+        layout = json.loads(target(group).read_bytes())
+        return {"codexy-projects", "codexy-resume", "codexy-schedules"}.issubset(layout_mods(layout))
+    if group == SKILL:
+        text = contents(target(group / "SKILL.md")) or b""
+        return text.splitlines()[:2] == [b"---", b"name: codexy-schedule"]
+    marker = group / "mod.json"
+    installed = json.loads(contents(target(marker)) or b"{}")
+    shipped = json.loads((ROOT / marker).read_bytes())
+    if "title" in shipped:
+        return installed.get("title") == shipped["title"]
+    return installed.get("cloned_from", {}).get("name") == shipped["cloned_from"]["name"]
 
 
 def merge_keys(original):
@@ -61,10 +82,8 @@ def installation(upgrade, skip_skill):
             p for p in (ROOT / group).rglob("*")
             if p.name in {"mod.json", "SKILL.md"} or p.suffix in {".py", ".js", ".mjs", ".svg"}
         )
-        if folder.exists() and group != LAYOUT:
-            marker = "SKILL.md" if group == SKILL else "mod.json"
-            if not (folder / marker).is_file():
-                raise ValueError(f"{folder} already exists and is not a Codexy installation.")
+        if folder.exists() and not is_codexy(group):
+            raise ValueError(f"{folder} already exists and is not a Codexy installation.")
         for source in files:
             name = source.relative_to(ROOT)
             before, after = contents(target(name)), source.read_bytes()

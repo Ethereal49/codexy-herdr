@@ -173,3 +173,25 @@ test('a fresh install contains the same mod files as the Gallery payload', t => 
   assert.deepEqual(files(dest), files(src));
   for (const path of files(src)) assert.deepEqual(readFileSync(join(dest,path)),readFileSync(join(src,path)),path);
 });
+
+test('upgrade checks the identity of an existing mod, layout and skill before replacing files',t=>{
+  const {app, codex, write, read, install} = fixture(t);
+  write({});
+  assert.equal(install().status,0);
+  const keys=read();
+  for (const [file,text] of [
+    [join(app,'mods/codexy-schedules/mod.json'),'{"title":"Another clock","place":"none"}'],
+    [join(app,'layouts/codexy-herdr.json'),'{"id":"root","children":[]}'],
+    [join(codex,'skills/codexy-schedule/SKILL.md'),'---\nname: another-tool\n---\n'],
+  ]) {
+    const original=readFileSync(file);
+    writeFileSync(file,text);
+    const result=install('--upgrade');
+    assert.equal(result.status,1,file);
+    assert.match(result.stderr,/not a Codexy installation/);
+    assert.equal(readFileSync(file,'utf8'),text);
+    assert.deepEqual(read(),keys);
+    assert(!existsSync(join(app,'backups')));
+    writeFileSync(file,original);
+  }
+});
