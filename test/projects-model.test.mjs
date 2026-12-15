@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { defaults, homeSection, looseItems, inOrder, moved, remembered, sectionItems, landingIndex, spaceIndex, sectionFor, removeSection, projectFolder, sessionName, sessionLead, projectSection, agentName, kidStatus, subTree, topStatus, duration, arrange, RANK, canon, rootOf, placeOf, resumeArgv, clearImport, leftOut, pickerGroups, filterPicker, pickerIds, pickerLevels, allPicked, setPicked, currentPicks, applyPicks, folderChoices, homesOf, withHistory, sessionsHere, openProject, openSession } from '../mods/codexy-projects/model.mjs';
+import { KEY, projectFeed, initials, managedId, conversationArgs, reporting, idleCandidate, emptyPrompt, defaults, homeSection, looseItems, inOrder, moved, remembered, sectionItems, landingIndex, spaceIndex, sectionFor, removeSection, projectFolder, sessionName, sessionLead, projectSection, agentName, kidStatus, subTree, topStatus, duration, arrange, activityGroups, RANK, canon, rootOf, placeOf, resumeArgv, clearImport, leftOut, pickerGroups, filterPicker, pickerIds, pickerLevels, allPicked, setPicked, currentPicks, applyPicks, folderChoices, homesOf, keepClosed, withHistory, sessionsHere, openProject, openSession } from '../mods/codexy-projects/model.mjs';
 const c = defaults(); c.sections.push({ id:'work', name:'Work' }); c.membership.a = 'work';
 assert.equal(sectionFor(c, { id:'a' }), 'work');
 assert.equal(sectionFor(c, { id:'new' }), 'projects');
@@ -38,6 +38,10 @@ assert.equal(projectSection({...c,membership:{...c.membership,child:'projects'}}
 assert.equal(agentName({ title:'◉ Fix login', program:{name:'Codex',key:'codex'}, address:'t1' }), 'Fix login');
 assert.equal(agentName({ title:'/repo/path', program:{name:'Codex',key:'codex'}, address:'t1' }), 'Codex');
 assert.equal(agentName({ title:'', address:'t9' }), 't9');
+const agy = { address:'t9', title:'t9', program:{ name:'Antigravity', key:'antigravity' }, sessionTitle:'Review @mentions' };
+assert.equal(agentName(agy), 'Review @mentions', 'an AGY pane in a split or pinned row uses the matched session');
+assert.equal(agentName({...agy, title:'Live name'}), 'Live name');
+assert.equal(agentName({...agy, pane_name:'Custom name'}), 'Custom name');
 const listed = new Map([['p1','working']]);
 assert.equal(kidStatus({address:'k',status:'error'}, listed), 'blocked', 'a sub-agent error counts as blocked');
 assert.equal(kidStatus({address:'k',status:'done'}, listed), 'idle', 'a sub-agent is never done: its parent reports');
@@ -91,6 +95,80 @@ const grouped = arrange({ config: cfg, priority: true, rows:[row('a',[tabOf('a1'
 assert.deepEqual(grouped.sections[0].projects.map(p => p.row.w.id), ['b','a','a-wt'], 'a worktree stays under its checkout when projects reorder');
 console.log('Pins, rollups, sub-agent urgency, priority order, held done and agent navigation passed.');
 
+{
+  const now = +new Date(2026, 2, 9, 0, 15), yesterday = +new Date(2026, 2, 8, 0, 10);
+  const history = [
+    { id:'old', at:yesterday - 11*60000 }, { id:'midnight', at:now - 15*60000, project:'/a' },
+    { id:'pinned', pinned:true, at:yesterday }, { id:'last', at:yesterday, project:'/b' },
+    { id:'archived', archived:true, at:now }, { id:'live', at:now }, { id:'unpicked', at:now },
+  ];
+  const index = { projects:[{folder:'/a'},{folder:'/b'}], sessions:history };
+  const config = { ...defaults(), folded:{projects:true}, filedTabs:{two:'projects'},
+    picks:{ projects:{'/b':true}, sessions:Object.fromEntries(history.slice(0,-1).map(s=>[s.id,true])) } };
+  const rows = [row('a',[tabOf('one'),tabOf('two')],0),row('c',[tabOf('three')],1)];
+  const agents = [agent('p','one','working',{pinned:true,since:now}), agent('d','one','done',{since:yesterday}),
+    agent('w','two','working',{since:now-100}), agent('b','three','idle',{since:yesterday})];
+  const terminals = [{address:'k',parent:'b',state:'live',status:'blocked'}];
+  const feed = withHistory(arrange({ config, rows, agents, terminals }),
+    { config, index, rows, folderOf:w=>'/'+w.id, inHerdr:id=>id==='live' });
+  const groups = activityGroups(feed,{now,ps:[],terminals});
+  assert.deepEqual(groups.map(g=>[g.label,...g.items.map(i=>i.entry?.a.address || i.past.id)]),[
+    ['Priority','b','d','p','pinned'],['Today','w','midnight'],['Yesterday','last'],['Earlier','old']
+  ],'across projects: urgent helpers, unread, pins, filed tabs and only visible imports; dates use local midnight');
+
+  const running = agent('long','two','working',{since:now-5000});
+  agents.push(running, agent('recent','one','idle',{since:now-10}),
+    agent('overnight','three','working',{since:yesterday-1000}), agent('later','two','idle',{since:yesterday}));
+  const dates = () => activityGroups(arrange({config,rows,agents,terminals}),{now,ps:[],terminals})
+    .map(g=>[g.label,...g.items.map(i=>i.entry.a.address)]);
+  assert.deepEqual(dates(),[
+    ['Priority','b','d','p'], ['Today','w','long','recent'], ['Yesterday','overnight','later']
+  ],'running sessions lead their own date group, newest first, without changing Priority');
+  running.status = 'idle';
+  assert.deepEqual(dates()[1],['Today','w','recent','long'],'stopped sessions return to time order');
+}
+
+{
+  const id = '12345678-aaaa-4000-8000-123456789012', name = id.replaceAll('-','');
+  const session = {id,kind:'agy',cwd:'/some folder',title:'Continue'};
+  const cmd = conversationArgs(session,'space','tab');
+  assert.deepEqual(cmd.slice(-4), ['--','agy','--conversation',id]);
+  assert.equal(cmd[cmd.indexOf('--name')+1], name);
+  assert.throws(()=>conversationArgs({...session,id:'--help'},'a','b'));
+  const k = {address:'t1', name, labels:{[KEY]:id}, argv:cmd.slice(-3), state:'live', status:'idle', reported:true, report:{app:'antigravity'}};
+  const a = {address:'t1',tab:'tab',status:'idle'};
+  assert.equal(managedId(k),id);
+  assert.deepEqual(sessionsHere({other:[10]},[{...k,pid:10}],[{id:'other'}]),{},'another managed tab is not a matching daemon');
+  assert.deepEqual(sessionsHere({other:[10]},[{address:'t1',pid:10,foreground:{argv:['codex','resume','first']}}],[{id:'other'}]),{});
+  for (const diff of [{labels:{}},{address:'remote/t1'},{state:'done'},{argv:['zsh']},{name:'another'}]) {
+    assert(!managedId({...k,...diff}));
+  }
+  assert(reporting(k) && !reporting({...k,report:{app:'claude-code'}}));
+  assert(idleCandidate(k,a,[k],{tab:'other'}));
+  for (const diff of [{focused:true},{pinned:true},{status:'working'},{status:'blocked'},{status:'done'}]) {
+    assert(!idleCandidate(k,{...a,...diff},[k],{}));
+  }
+  assert(!idleCandidate(k,a,[k,{state:'live',parent:'t1'}],{}));
+  assert(!idleCandidate(k,a,[k],{tab:'tab'}));
+  assert(!idleCandidate({...k,selection:{}},a,[k],{}));
+  assert(emptyPrompt('Welcome\n› ') && emptyPrompt('❯ \n─────────\nmodel'));
+  for (const screen of ['shell $', '› still typing', '❯\nsecond line', '❯\n──────\n❯ drafted']) assert(!emptyPrompt(screen));
+
+  const config = {...defaults(),picks:{projects:{'/some folder':true},sessions:{[id]:true}},filed:{[id]:'projects'}};
+  const rows = [{w:{id:'space',name:'Example',tabs:[{id:'tab',name:session.title,named:true}]}}];
+  const index = {projects:[{folder:session.cwd,name:"Example"}],sessions:[{...session,project:session.cwd,at:10}]};
+  const view = live => withHistory(arrange({config,rows:live ? rows : [],agents:live ? [a] : [],terminals:[k]}),
+    {config,index,rows:live ? rows : [],folderOf:()=>session.cwd,inHerdr:()=>live,bound:live ? {t1:id} : {}});
+  assert.deepEqual(pickerLevels(filterPicker(pickerGroups({...index,sections:[]}), 'AGY')).sessions,[id]);
+  const open = view(true);
+  assert.equal(open.sections[0].projects[0].sessions.length,0,'the managed terminal never adds a second row');
+  assert.equal(open.sections[0].loose[0].live.session.tab.id,'tab','same filed position while running');
+  assert.equal(view(false).sections[0].loose[0].id,id,'same position after release');
+  const rowsInActivity = activityGroups(open,{now:Date.now(),ps:[],terminals:[{...k,turn:0}]}).flatMap(g=>g.items);
+  assert.equal(rowsInActivity.length,1);
+  assert.equal(rowsInActivity[0].at,10,'browsing without sending does not bump activity');
+}
+
 // Codex and Claude: the import, and what the tree does with it.
 {
   const LINKS = { '/link': '/real' };
@@ -100,6 +178,8 @@ console.log('Pins, rollups, sub-agent urgency, priority order, held done and age
   assert.equal(rootOf('/real/kagglefoo', ['/real/kaggle']), null);
   assert.deepEqual(resumeArgv({ kind:'codex', id:'c' }), ['codex','resume','c']);
   assert.deepEqual(resumeArgv({ kind:'claude', id:'k' }), ['claude','--resume','k']);
+  assert.deepEqual(resumeArgv({ kind:'pi', id:'p' }), ['pi','--session','p']);
+  assert.equal(managedId({address:'t10',state:'live',name:'p',labels:{[KEY]:'p'},argv:['pi','--session','p']}),'p');
 
   const index = {
     links: LINKS,
@@ -131,6 +211,7 @@ console.log('Pins, rollups, sub-agent urgency, priority order, held done and age
   assert.deepEqual(listed.projects.length, index.projects.length);
 
   const found = filterPicker(picker, 'NEW');
+  assert.deepEqual(pickerLevels(filterPicker(picker, 'CLAUDE')).sessions.sort(), ['s2','s5']);
   assert.deepEqual(found.groups.map(g => g.section?.name), ['比赛'], 'groups without a match leave');
   assert.deepEqual(found.groups[0].projects.map(p => p.sessions.map(s => s.id)), [['s2']]);
   assert.deepEqual(filterPicker(picker, '比赛').groups[0].projects[0].sessions.length, 3, 'a matching section keeps what\'s under it');
@@ -287,6 +368,63 @@ console.log('Pins, rollups, sub-agent urgency, priority order, held done and age
     assert.deepEqual(sessionsHere({ a:daemon, b:daemon, c:daemon, d:daemon }, three, codex), { a:'t1', b:'t2', c:'t3' }, 'held by that process but shown nowhere: not here');
     const fresh = [{ address:'t1', pid:1, cwd:'/p', title:'A', foreground:{ pid:10, argv:['codex'] } },{ address:'t2', pid:2, cwd:'/p', title:'B', foreground:{ pid:20, argv:['codex'] } }];
     assert.deepEqual(sessionsHere({ a:daemon, b:daemon }, fresh, codex), { a:'t1', b:'t2' }, 'fresh ones by their titles');
+    const native = {address:'t5',pid:50,cwd:'/p',title:'A | repo',status:{app:'codex'},argv:['zsh','-c','codex']};
+    const idle = {...native,reported:true,turn:6,created_ms:100,foreground:{pid:51,argv:['codex','--no-daemon']}};
+    const local = [{...codex[0],cliCreated:120}, {...codex[1],cliCreated:130}];
+    const host = {...idle,foreground:{pid:10,argv:['codex']}};
+    const client = {...resumed('t2',2,20,'b','B | repo'),reported:true};
+    assert.deepEqual(sessionsHere({b:daemon},[host,client],local),{a:'t5',b:'t2'},
+      'the last open file in a shared daemon can belong to a different terminal');
+    assert.deepEqual(sessionsHere({b:daemon},[host,client],codex),{b:'t2'},
+      'a conflicting title rules out the daemon even when the host cannot be identified');
+    assert.deepEqual(sessionsHere({},[idle],local),{a:'t5'},'an idle CLI can close its rollout before its tab closes');
+    assert.deepEqual(sessionsHere({},[{...idle,cwd:'/link'}],local,{links:{'/link':'/p'}}),{a:'t5'});
+    for (const diff of [{reported:false},{turn:0},{title:'A… | repo'},{title:'A'},{cwd:'/wrong'},{created_ms:150}]) {
+      assert.deepEqual(sessionsHere({},[{...idle,...diff}],local),{},'do not turn a stale or partial title into an ID');
+    }
+    assert.deepEqual(sessionsHere({},[idle],[...local,{...local[0],id:'copy'}]),{},'never guess between identical titles');
+    assert.deepEqual(sessionsHere({},[idle,{...idle,address:'t6',pid:60}],local),{},'nor between two terminals');
+    const switched = {...idle,foreground:{pid:51,argv:['codex','--no-daemon','resume','b']}};
+    assert.deepEqual(sessionsHere({a:[51,50]},[switched],local),{a:'t5'},'a switch supersedes the launch ID');
+    assert.deepEqual(sessionsHere({},[switched],local),{a:'t5'},'switching to a new idle CLI thread supersedes the launch ID too');
+    assert.deepEqual(sessionsHere({},[switched],codex),{},'a current title contradicting the launch is not evidence for either old thread');
+    assert.deepEqual(sessionsHere({},[switched],[local[1]]),{},'a new conversation may not be indexed yet');
+    assert.deepEqual(sessionsHere({},[{...switched,title:'Another… | repo'}],codex),{},
+      'a truncated but conflicting title is not proof of the launch ID');
+    assert.deepEqual(sessionsHere({},[{...switched,title:'B… | repo'}],codex),{b:'t5'});
+    assert.deepEqual(sessionsHere({a:[]},[idle],local),{},'multiple file owners are not proof of a unique foreground process');
+    assert.deepEqual(sessionsHere({a:[51,50]},[switched],[local[1]]),{},'the old launch cannot reclaim the terminal when the new ID is missing');
+    const previous = {t5:{kind:'codex',pid:50,fg:51,created_ms:100,sid:'a',cwd:'/p'}};
+    assert.deepEqual(sessionsHere({},[{...switched,title:''}],local,{previous}),{a:'t5'},'a brief gap cannot resurrect the launch ID');
+    for (const diff of [{pid:99},{created_ms:101},{foreground:{pid:77,argv:['codex']}},{status:null,foreground:{name:'zsh',pid:50}}]) {
+      assert.deepEqual(sessionsHere({},[{...idle,title:'',...diff}],local,{previous}),{},'old proof must not cross processes or a normal exit');
+    }
+    assert.deepEqual(sessionsHere({a:[51,50]},[{...idle,title:'B | repo'}],local),{a:'t5'},'a private process beats a stale title');
+    const attached = {...native,foreground:{pid:51,argv:['claude','--resume','old']},status:{app:'claude-code'}};
+    assert.deepEqual(sessionsHere({new:[51,50]},[attached],[{id:'old',kind:'claude'},{id:'new',kind:'claude'}]),{new:'t5'});
+    assert.deepEqual(sessionsHere({a:daemon,b:daemon},[native],codex),{a:'t5'},'a reported Codex CLI can lack a foreground field');
+    assert.deepEqual(sessionsHere({a:daemon,b:daemon},[native],[codex[0],{...codex[1],title:'A'}]),{},
+      'identical titles in a shared daemon do not identify the session to retain');
+    assert.deepEqual(sessionsHere({a:daemon,b:daemon},[native,{...native,address:'t6',pid:60}],codex),{},
+      'one title shared by two terminals does not identify which terminal to close');
+    const explicit='00000000-0000-4000-8000-000000000001';
+    assert.deepEqual(sessionsHere({},[{...native,argv:['codex','resume','--model','demo',explicit]}],[{...codex[0],id:explicit}]),
+      {[explicit]:'t5'},'Codex can have options before the session ID');
+    assert.deepEqual(sessionsHere({},[{address:'t5',argv:['pi','--session','a']}],[{id:'a',kind:'pi'}]),{a:'t5'},
+      'a directly launched CLI can name its session without a foreground child');
+    assert.deepEqual(sessionsHere({},[{address:'t5',foreground:{argv:['echo','a']}}],codex),{},
+      'an arbitrary command mentioning an ID is not a resumed conversation');
+    assert.deepEqual(sessionsHere({},[{address:'t5',foreground:{argv:['echo','codex','resume','a']}}],codex),{},
+      'an arbitrary command mentioning the CLI is not a resumed conversation either');
+    assert.deepEqual(sessionsHere({},[{address:'t5',foreground:{argv:['node','/tools/codex','resume','a']}}],codex),{a:'t5'});
+    for (const kind of ['pi','agy']) {
+      const terminal = {address:'t6',pid:12,foreground:{pid:13,argv:resumeArgv({id:'old',kind})}};
+      const rows = [{id:'old',kind},{id:'current',kind}];
+      assert.deepEqual(sessionsHere({current:[13,12]},[terminal],rows),{current:'t6'},'a live session can supersede its launch ID');
+      assert.deepEqual(sessionsHere({current:[13,12],old:[13,12]},[terminal],rows),{},'no guess between two open sessions');
+      assert.deepEqual(sessionsHere({current:[13,12]},[terminal],[rows[0]]),{},'opening the old ID must not jump to the new session');
+    }
+    assert.deepEqual(sessionsHere({ a:daemon, d:daemon }, fresh, [codex[3]]), {}, 'a shared process alone cannot identify the clicked session');
     assert.deepEqual(sessionsHere({ a:daemon }, [{ address:'t1', pid:1, cwd:'/p', foreground:{ pid:10, argv:['codex'] } }], codex), { a:'t1' }, 'with nothing surer, who holds it');
     const claude = [{ id:'x', kind:'claude', title:'T', cwd:'/p', at:5 },{ id:'y', kind:'claude', title:'T', cwd:'/p', at:9 }];
     assert.deepEqual(sessionsHere({ x:[50,1], y:[70,60,50,1] }, [{ address:'t1', pid:1, cwd:'/p', foreground:{ pid:50, argv:['claude'] } }], claude), { x:'t1' }, 'a session started inside another isn\'t the one the terminal shows');
@@ -303,6 +441,34 @@ console.log('Pins, rollups, sub-agent urgency, priority order, held done and age
   assert.deepEqual(folderChoices({ known:nested, open:['/code/tools'], query:'tool' }).map(c => c.name), ['my-tools','inner','tools'], 'open ones still last');
   assert.deepEqual(folderChoices({ known:nested, open:[] }).map(c => c.name), ['inner','my-tools','tools'], 'no query, no reordering');
   console.log('Import merge, removal, closed projects, history, placement, opening and live matching passed.');
+}
+
+{
+  const config=defaults(), folder='/cli/only', tab='tab', space='space';
+  config.sections.push({id:'work',name:'Work'});
+  config.imports={source:'work'};
+  config.order={projects:['earlier',space]};
+  const session={id:'local',title:'Before',cwd:folder,kind:'codex',at:1,section:'source',project:null};
+  const index={projects:[],sessions:[session,{...session,id:'other'}]};
+  const closed={tab,space,folder,section:'projects',ids:['local'],at:42};
+  const tree=()=>withHistory(arrange({config,rows:[],agents:[],terminals:[]}),{config,index,rows:[]});
+  assert(keepClosed(config,index,closed));
+  assert.deepEqual(config.order.projects,['earlier',folder]);
+  const home=tree().sections[0].closed[0];
+  assert.equal(home.folder,folder,'preserve a local project even without a desktop assignment');
+  assert.deepEqual(home.sessions.map(s=>s.id),['local'],'closing one session does not import its siblings');
+  assert.equal(tree().sections[1].loose.length,0,'the local project wins over an unselected thread in a synced section');
+  const saved=home.sessions[0];
+  assert.equal(saved.at,1,'closing a tab is not a new message');
+  assert.equal(projectFeed([],[{id:'newer',at:20},saved],{},1).rows[0].key,'local','retain the live row’s recency when paginating');
+  assert.equal(openSession(saved,{config,index,homes:new Map()}).adding[folder],'projects');
+  assert.equal(homesOf([{w:{id:space}}],index,()=>folder,config).get(folder),space,'opening the project absorbs its history');
+  const filed={...defaults(),filedTabs:{tab:'projects'},folded:{projects:true}};
+  assert(keepClosed(filed,index,closed));
+  assert.deepEqual(filed.picks.projects,{},'a filed tab needs no empty closed project');
+  assert(filed.folded.projects);
+  assert.equal(clearImport(filed).kept,undefined);
+  assert.equal(keepClosed({...defaults(),archived:{sessions:{local:true}}},index,closed),false,'never unarchive on native close');
 }
 
 // Dragging: lists keep what was dragged, and new things go last.
@@ -335,7 +501,7 @@ console.log('Pins, rollups, sub-agent urgency, priority order, held done and age
   const shape = items => items.map(i => i.group ? i.group.map(p => p.row.w.id).join('+') : i.closed.folder);
   assert.deepEqual(shape(sectionItems(entry,keyOf,[])),['a+wt','b','/c','/d'],'never dragged: open first');
   assert.deepEqual(shape(sectionItems(entry,keyOf,['a','/d','b','/c'])),['a+wt','/d','b','/c'],'a worktree stays with its checkout');
-  assert.deepEqual(shape(sectionItems(entry,keyOf,['b','/d','a','/c'])),['a+wt','/d','b','/c'],'open ones follow their spaces, in the places open ones hold');
+  assert.deepEqual(shape(sectionItems(entry,keyOf,['b','/d','a','/c'])),['b','/d','a+wt','/c'],'manual order works across open and closed projects');
   assert.deepEqual(shape(sectionItems({ projects:[open('a')] },keyOf,['a'])),['a'],'no index yet: no closed ones');
   assert.deepEqual(shape(sectionItems({ projects:[open('a'),open('other','└─','z')] },keyOf,[])),['a','other'],'a worktree away from its checkout stands alone');
 
@@ -399,4 +565,14 @@ console.log('Pins, rollups, sub-agent urgency, priority order, held done and age
   assert.deepEqual(looseItems(entry,['s2','t2','s1']).map(i => i.key),['s2','t2','s1'],'then mixed');
   assert.deepEqual(looseItems({ tabs:[] },[]),[],'nothing yet');
   console.log('Live sessions filed in a section: rows, counts, agent order, removal and mixed order passed.');
+}
+
+{
+  const tabs = [2, 17, 20].map(at=>({tab:{id:'tab'+at},at}));
+  const saved = Array.from({length:12},(_,i)=>({id:'old'+i,at:i,pinned:i===0}));
+  const recent = projectFeed(tabs,saved,{at:s=>s.at,order:['old0','old9','tab17']});
+  assert.deepEqual(recent.rows.map(r=>r.key),['old9','tab17','tab20','old11','old10']);
+  assert.equal(recent.more,10);
+  assert.equal(projectFeed([],saved,{at:s=>s.at}).rows.length,5);
+  assert.deepEqual(['study-abroad-web','ThumbGlance','新项目'].map(initials),['SA','TG','新项']);
 }

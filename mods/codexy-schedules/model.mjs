@@ -288,12 +288,18 @@ export function newTask(input, now, id) {
   };
 }
 
-// A Codex automation as a Herdr task. It keeps the state it had, and the time it would have run next
-// so it doesn't lose its turn. `from` makes it run on, past the seven days, as the original did.
+// Codex may jitter a wall-clock turn a little early. Importing that timestamp
+// would run the same cron turn again at its exact minute.
+export function takeoverDue(a, schedule, now) {
+  if (a.status === 'ACTIVE' && a.next_run_at > now && parseSchedule(schedule)?.every
+      && scheduleFromRrule(a.rrule) === schedule) return a.next_run_at;
+  return nextRun(schedule, now);
+}
+
 export function takeover(a, input, now, id) {
   const task = newTask({ ...input, thread: a.target_thread_id, threadName: a.thread_name ?? null, cwd: a.cwds?.[0] ?? null, from: { id: a.id } }, now, id);
   const active = a.status === 'ACTIVE';
-  const due = active && a.next_run_at > now ? a.next_run_at : task.nextRunAt;
+  const due = takeoverDue(a, task.schedule, now);
   return { ...task, status: active ? 'active' : 'paused', ...(active ? {} : { pausedBy: 'person' }), anchor: due, nextRunAt: due };
 }
 

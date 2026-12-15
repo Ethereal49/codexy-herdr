@@ -21,18 +21,19 @@ export function sessionLead(tab, ps) {
   return mine.find(p => p.program?.agent) ?? mine.find(p => p.focused) ?? mine[0];
 }
 const cleanTitle = title => (title ?? '').trim().replace(/^[^\p{L}\p{N}]+/u, '').trim();
-const telling = (title, program) => {
+const telling = ({ title, program, terminal, address }) => {
   const live = cleanTitle(title), raw = (title ?? '').trim();
-  return live && live !== program?.name && !/^[~/]|^[A-Za-z]:\\/.test(raw)
+  return live && live !== (terminal ?? address) && live !== program?.name && !/^[~/]|^[A-Za-z]:\\/.test(raw)
     && !live.includes('@') && live.toLowerCase() !== program?.key ? live : null;
 };
 export function sessionName(tab, ps) {
-  const lead = sessionLead(tab, ps), program = lead?.program, live = telling(lead?.title, program);
-  if ((!tab.named || tab.name === program?.name) && live) return live;
-  return tab.named ? tab.name : program?.name || `Session ${tab.index}`;
+  const lead = sessionLead(tab, ps);
+  if (lead?.linkedTitle) return lead.linkedTitle;
+  if (tab.named && tab.name !== lead?.program?.name) return tab.name;
+  return lead?.name || (lead && telling(lead)) || lead?.sessionTitle || lead?.program?.name || `Session ${tab.index}`;
 }
 // One agent among several in a session: its own title, else its program.
-export const agentName = a => telling(a.title, a.program) || a.program?.name || a.address;
+export const agentName = a => a.pane_name || telling(a) || a.sessionTitle || a.program?.name || a.address;
 
 export function projectSection(config, row, rows) {
   const parent = row.tree && !config.membership[row.w.id]
@@ -122,9 +123,9 @@ export function arrange({ config, rows, agents, terminals, rank = a => RANK[a.st
   return { pinned, sections, byStatus, entries: listedOrder, order: listedOrder.map(e => e.a.address) };
 }
 
-// Sessions from Codex and Claude. Only what was ticked in the import dialog comes in; archiving
-// is this tree's own. All of this is what to draw and run: nothing here writes back to them.
-export const resumeArgv = s => s.kind === 'claude' ? ['claude', '--resume', s.id] : ['codex', 'resume', s.id];
+// Selected history and sessions closed here. Nothing writes back to the agent stores.
+const resumeFlag = { agy:'--conversation', claude:'--resume', codex:'resume', pi:'--session' };
+export const resumeArgv = s => [s.kind, resumeFlag[s.kind], s.id];
 // A folder reached through a symlink is the same project as its real path.
 export function canon(folder, links = {}) {
   for (const [link, real] of Object.entries(links)) if (folder === link || folder?.startsWith(`${link}/`)) return real + folder.slice(link.length);
@@ -157,8 +158,9 @@ export function pickerGroups(index) {
 export function filterPicker(picker, query) {
   const q = query.trim().toLowerCase();
   if (!q) return picker;
-  const hit = text => text.toLowerCase().includes(q);
-  const sessions = list => list.filter(s => hit(s.title));
+  const byTool = Object.hasOwn(resumeFlag, q);
+  const hit = text => !byTool && text.toLowerCase().includes(q);
+  const sessions = list => list.filter(s => byTool ? s.kind === q : hit(s.title));
   const narrow = g => ({ ...g, loose: sessions(g.loose),
     projects: g.projects.map(p => hit(p.name) ? p : { ...p, sessions: sessions(p.sessions) }).filter(p => hit(p.name) || p.sessions.length) });
   return {
@@ -223,7 +225,7 @@ export function applyPicks(config, index, picks, live = []) {
 // Sections made by hand stay, and so do sessions archived by hand: those were never the import's.
 export function clearImport(config) {
   const gone = new Set(config.sections.filter(s => s.imported).map(s => s.id));
-  const { imports, places, hidden, opened, picks, filed, ...rest } = config;
+  const { imports, places, hidden, opened, picks, filed, kept, ...rest } = config;
   const archived = Object.entries(config.archived?.sessions ?? {}).filter(([, on]) => on).map(([id]) => [id, true]);
   return { ...rest, sections: atLeastOne(config.sections.filter(s => !gone.has(s.id))),
     membership: Object.fromEntries(Object.entries(config.membership).map(([key, value]) => [key, gone.has(value) ? 'projects' : value])),
@@ -233,42 +235,158 @@ export function leftOut(index) {
   const left = Object.entries(index.skipped ?? {}).map(([why, n]) => `${n} ${why}`).join(', ');
   return left ? `Not listed: ${left}.` : '';
 }
+// A local CLI project need not be registered in Codex Desktop.
+export function projectsOf(index, config) {
+  if (!config?.kept) return index.projects;
+  const projects = [...index.projects], roots = new Set(projects.map(p => p.folder));
+  for (const [id, {project}] of Object.entries(config.kept)) {
+    if (!project || roots.has(project) || !config.picks?.sessions?.[id] || !index.sessions.some(s => s.id === id)) continue;
+    projects.push({folder:project, name:project.split('/').pop()});
+    roots.add(project);
+  }
+  return projects;
+}
 // Which open space stands for each project: its checkout before any worktree.
-export function homesOf(rows, index, folderOf) {
-  const roots = index.projects.map(p => p.folder), homes = new Map();
+export function homesOf(rows, index, folderOf, config) {
+  const roots = projectsOf(index,config).map(p => p.folder), homes = new Map();
   for (const r of [...rows].sort((x, y) => Boolean(x.tree) - Boolean(y.tree))) {
     const root = r.w.machine ? null : rootOf(canon(folderOf(r.w), index.links), roots);
     if (root && !homes.has(root)) homes.set(root, r.w.id);
   }
   return homes;
 }
+// Transfer a departed tab's position to its conversation IDs, not its folder's other sessions.
+export function keepClosed(c, index, { tab, space, folder, section, ids, name, at }) {
+  const valid = id => c.sections.some(s => s.id === id);
+  const keep = index.sessions.filter(s => ids.includes(s.id) && !(c.archived?.sessions?.[s.id] ?? s.archived));
+  if (!keep.length) return false;
+  const local = canon(folder, index.links);
+  const root = rootOf(local, index.projects.map(p => p.folder)) ?? local;
+  const filed = c.filedTabs?.[tab];
+  c.picks ??= { projects: {}, sessions: {} };
+  for (const s of keep) {
+    const imported = c.picks.sessions[s.id] && valid(c.imports?.[s.section]) && !c.kept?.[s.id]?.project;
+    c.picks.sessions[s.id] = true;
+    if (valid(filed)) (c.filed ??= {})[s.id] = filed;
+    const kept = (c.kept ??= {})[s.id] ??= {};
+    if (ids.length === 1 && name && name !== s.title.slice(0, 60)) kept.name = name;
+    if (at > s.at) kept.at = at;
+    if (imported) continue;
+    // An explicit Codex assignment can point outside the project actually opened in Herdr.
+    const project = root && (s.cwd === root || s.cwd?.startsWith(root + '/')) ? root : s.project;
+    if (project) kept.project = project;
+    if (valid(c.filed?.[s.id])) continue;
+    if (!project) { (c.filed ??= {})[s.id] = section; continue; }
+    c.picks.projects[project] = true;
+    (c.places ??= {})[project] = section;
+    (c.opened ??= {})['closed:' + project] = !c.folded[space];
+    if (c.order?.projects?.includes(space) && !c.order.projects.includes(project)) c.order.projects = c.order.projects.map(k => k === space ? project : k);
+  }
+  if (c.filedTabs) delete c.filedTabs[tab];
+  if (c.order?.sessions?.includes(tab)) {
+    const saved = ids.filter(id => keep.some(s => s.id === id));
+    c.order.sessions = c.order.sessions.filter(k => !saved.includes(k)).flatMap(k => k === tab ? saved : [k]);
+  }
+  return true;
+}
 // Adds to the tree what was picked and isn't running: projects without a space, sessions to resume,
 // and the archive. A session filed straight into a section stays there; the rest go under their
 // project, and without one on the list, to where that project would be.
-export function withHistory(tree, { config, index, rows, folderOf, inHerdr = () => false }) {
+export function withHistory(tree, { config, index, rows, folderOf, inHerdr = () => false, bound = {} }) {
   if (!index) return tree;
   const picks = config.picks ?? { projects: {}, sessions: {} }, archive = config.archived ?? {};
-  const homes = homesOf(rows, index, folderOf), loose = {}, under = {}, attic = [];
+  const homes = homesOf(rows, index, folderOf, config), loose = {}, under = {}, attic = [];
   const roomFor = (map, key) => (map[key] ??= []);
-  const newest = index.sessions.filter(s => picks.sessions[s.id] && !inHerdr(s.id)).sort((x, y) => y.pinned - x.pinned || y.at - x.at);
+  // A resumed conversation keeps its saved position, including a drag into another section.
+  const attached = new Map(), replaced = new Set();
+  for (const entry of tree.sections) for (const p of entry.projects) {
+    for (const session of p.sessions) {
+      const a = session.agents[0]?.a, id = bound[a?.address];
+      if (!id || !picks.sessions[id] || session.agents.length !== 1 || session.tab.panes > 1) continue;
+      attached.set(id, { space:p.row.w, session });
+    }
+  }
+  const newest = index.sessions.filter(s => picks.sessions[s.id] && (!inHerdr(s.id) || attached.has(s.id)))
+    .map(s => config.historyPins?.[s.id] == null ? s : { ...s, pinned: config.historyPins[s.id], localPin: config.historyPins[s.id] })
+    .map(s => {
+      const kept = config.kept?.[s.id];
+      return kept ? { ...s, title:kept.name ?? s.title, project:kept.project ?? s.project, recent:Math.max(s.at,kept.at ?? 0) } : s;
+    })
+    .sort((x, y) => (y.recent ?? y.at) - (x.recent ?? x.at));
   const exists = id => config.sections.some(x => x.id === id);
-  for (const s of inOrder(newest, config.order?.sessions, x => x.id)) {
-    const section = [config.filed?.[s.id], config.imports?.[s.section]].find(exists);
-    if (archive.sessions?.[s.id] ?? s.archived) attic.push(s);
+  for (const saved of inOrder(newest, config.order?.sessions, x => x.id).sort((a,b) => Number(!!b.pinned) - Number(!!a.pinned))) {
+    const live = attached.get(saved.id);
+    const s = live ? { ...saved, live } : saved;
+    if (live) replaced.add(live.session.tab.id);
+    const section = [config.filed?.[s.id], !config.kept?.[s.id]?.project && config.imports?.[s.section]].find(exists);
+    if (!live && (archive.sessions?.[s.id] ?? s.archived)) attic.push(s);
     else if (section) roomFor(loose, section).push(s);
     else if (s.project && (homes.has(s.project) || picks.projects[s.project])) roomFor(under, s.project).push(s);
     else roomFor(loose, s.project ? placeOf(config, s.project) : homeSection(config)).push(s);
   }
   const rootBySpace = new Map([...homes].map(([root, id]) => [id, root]));
-  const closed = index.projects.filter(p => picks.projects[p.folder] && !homes.has(p.folder)).map(p => ({ ...p, sessions: under[p.folder] ?? [] }));
+  const closed = projectsOf(index, config).filter(p => picks.projects[p.folder] && !homes.has(p.folder)).map(p => ({ ...p, sessions: under[p.folder] ?? [] }));
   const shelved = p => Boolean(archive.projects?.[p.folder]);
   return { ...tree, archived: { projects: closed.filter(shelved), sessions: attic }, sections: tree.sections.map(entry => ({
     ...entry,
-    projects: entry.projects.map(p => ({ ...p, history: under[rootBySpace.get(p.row.w.id)] ?? [] })),
+    projects: entry.projects.map(p => ({ ...p, sessions: p.sessions.filter(s => !replaced.has(s.tab.id)), history: under[rootBySpace.get(p.row.w.id)] ?? [] })),
     closed: closed.filter(p => !shelved(p) && placeOf(config, p.folder) === entry.section.id),
     loose: loose[entry.section.id] ?? [],
   })) };
 }
+// Live tabs keep their space even when filed elsewhere. History comes only from the visible import, never the raw index.
+export function activityGroups(tree, { now, ps, terminals, since, sessionOf = {}, states = {}, unread = {} }) {
+  const midnight = new Date(now);
+  const today = midnight.setHours(0, 0, 0, 0), yesterday = midnight.setDate(midnight.getDate() - 1);
+  const groups = { Priority: [], Today: [], Yesterday: [], Earlier: [], Undated: [] };
+  const saved = new Map();
+  for (const section of tree.sections) {
+    for (const row of [...(section.loose ?? []), ...section.projects.flatMap(p => p.history ?? [])]) {
+      if (row.live) saved.set(row.live.session.tab.id, row);
+    }
+  }
+  function add(item) {
+    const { at, pinned, status, entry } = item;
+    const address = entry?.a.address ?? item.pane?.terminal;
+    const marked = unread[item.past?.id ?? sessionOf[address] ?? address];
+    const rank = entry?.urgency ?? RANK[status] ?? 0;
+    const priority = rank >= RANK.done ? rank : marked ? RANK.done : pinned ? 1 : 0;
+    const label = priority ? 'Priority' : at >= today ? 'Today' : at >= yesterday ? 'Yesterday' : at > 0 ? 'Earlier' : 'Undated';
+    groups[label].push({ ...item, priority });
+  }
+  function history(sessions, project) {
+    for (const past of sessions) if (!past.live) add({ past, title: past.title, at: past.at, pinned: past.pinned, project: project || past.project || past.cwd });
+  }
+  for (const section of tree.sections) {
+    for (const { row: { w }, history: past = [] } of section.projects) {
+      history(past, w.name);
+      for (const tab of w.tabs) {
+        const live = tree.entries.filter(e => e.a.tab === tab.id);
+        for (const entry of live) {
+          const { a } = entry, original = saved.get(tab.id);
+          const justOpened = original && a.status === 'idle' && terminals.find(k => k.address === a.address)?.turn === 0;
+          add({ entry, title: live.length === 1 ? sessionName(tab, ps) : agentName(a), project: w.name,
+            pinned: a.pinned || original?.pinned, status: topStatus(entry.statuses), at: justOpened ? original.at : a.since ?? since(a) });
+        }
+        if (!live.length) {
+          const pane = ps.find(p => p.tab === tab.id && sessionOf[p.terminal]) ?? sessionLead(tab, ps);
+          const terminal = terminals.find(t => t.address === pane?.terminal);
+          add({ tab, space: w, pane, title: sessionName(tab, ps), project: w.name, status: states[sessionOf[pane?.terminal]] ?? tab.status,
+            at: tab.changed_at ?? terminal?.status_ms ?? terminal?.created_ms ?? 0 });
+        }
+      }
+    }
+    for (const p of section.closed ?? []) history(p.sessions, p.name);
+    history(section.loose ?? []);
+  }
+  const running = item => (item.entry?.a.status ?? item.status) === 'working';
+  return Object.entries(groups).filter(([label, items]) => items.length || label === 'Priority')
+    .map(([label, items]) => {
+      const rank = label === 'Priority' ? item => item.priority : running;
+      return { label, items: items.sort((a, b) => rank(b) - rank(a) || b.at - a.at) };
+    });
+}
+
 // What drags leave behind. Only order within a list counts, so one flat list holds them all.
 export function inOrder(items, order = [], keyOf = x => x) {
   const rank = new Map(order.map((key, n) => [key, n]));
@@ -285,13 +403,11 @@ export function remembered(order = [], list) {
   const listed = new Set(list);
   return [...order.filter(key => !listed.has(key)), ...list];
 }
-// A section's projects, top to bottom: open and closed mixed as dragged. Open ones fill the places
-// open ones hold in their spaces' order, the order space.move changes and agent.next follows.
+// Use the saved folder order even while the native spaces are still moving.
 export function sectionItems(entry, keyOf, order) {
   const open = checkoutGroups(entry.projects).map(group => ({ key: keyOf(group[0].row), group }));
   const closed = (entry.closed ?? []).map(p => ({ key: p.folder, closed: p }));
-  const spaces = [...open];
-  return inOrder([...open, ...closed], order, item => item.key).map(item => item.group ? spaces.shift() : item);
+  return inOrder([...open, ...closed], order, item => item.key);
 }
 // What sits straight in a section, running or past: running ones first until dragged.
 export function looseItems(entry, order) {
@@ -310,26 +426,168 @@ export function spaceIndex(spaces, id, section) {
   const ids = spaces.map(s => s.id);
   return landingIndex(ids, id, next ? ids.indexOf(next.id) : ids.indexOf(prev.id) + 1);
 }
-// Which session each terminal here shows, one to a terminal, the surest evidence first: the command
-// that resumed it, then title and folder, then who holds it. Codex's CLI keeps its sessions in one
-// shared process, under whichever terminal started it, so holding one doesn't mean showing it.
-export function sessionsHere(running, terminals, sessions) {
-  const liveTitle = k => cleanTitle(k.title).split(' | ')[0].replace(/(\.\.\.|…)$/, '');
-  const open = s => running[s.id] ?? [];
-  // `claude --resume <id>` spells the id out; `claude attach <id|name>` takes its 8-char prefix.
-  const resumed = (s, k) => k.foreground?.argv?.some(a => a === s.id || /^[0-9a-f]{8,}$/.test(a) && s.id.startsWith(a));
-  const titled = (s, k) => open(s).length > 0 && s.kind === 'codex' && k.foreground?.argv?.[0]?.endsWith('codex') && k.cwd === s.cwd && liveTitle(k) && s.title.startsWith(liveTitle(k));
-  const held = (s, k) => open(s).includes(k.pid) || open(s).includes(k.foreground?.pid);
-  // A session started inside another sits deeper under the terminal: the one on top is what it shows.
-  const closest = [...sessions].sort((x, y) => open(x).length - open(y).length);
-  const here = {}, taken = new Set();
-  for (const proves of [resumed, titled, held]) for (const s of closest) {
-    if (here[s.id]) continue;
-    const k = terminals.find(k => !taken.has(k.address) && proves(s, k));
-    if (k) { here[s.id] = k.address; taken.add(k.address); }
-  }
-  return here;
+const agentKind = name => name === 'antigravity' ? 'agy' : name === 'claude-code' ? 'claude'
+  : Object.hasOwn(resumeFlag, name) ? name : null;
+
+export function terminalKind(k) {
+  const fg = k.foreground;
+  const [exe, script] = (fg?.argv ?? k.argv ?? []).slice(0, 2).map(word => word.split('/').pop());
+  return agentKind(k.report?.app ?? k.status?.app) ?? agentKind(fg?.name) ?? agentKind(exe)
+    ?? (['node','nodejs','bun','env'].includes(exe) ? agentKind(script) : null);
 }
+
+function requestedId(k, kind, sessions) {
+  const argv = k.foreground?.argv ?? k.argv ?? [];
+  const flag = kind === 'claude' && argv.includes('attach') ? 'attach' : resumeFlag[kind];
+  const at = argv.indexOf(flag);
+  if (at < 0) return null;
+  const arg = argv[at + 1];
+  if (flag === 'attach' && /^[0-9a-f]{8,}$/.test(arg)) {
+    const matches = sessions.filter(s => s.kind === kind && s.id.startsWith(arg));
+    if (matches.length === 1) return matches[0].id;
+  }
+  if (kind === 'codex' && arg?.startsWith('-')) {
+    return argv.slice(at + 1).find(word => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(word));
+  }
+  return arg;
+}
+
+export function threadTitle(title) {
+  const text = (title ?? '').replace(/\s+/g, ' ').trim().replace(/^\[ [!.] \] Action Required \| /, '').replace(/^[⠀-⣿]+\s*/u, '');
+  const end = text.lastIndexOf(' | ');
+  return (end > 0 ? text.slice(0,end) : text).trim();
+}
+
+function titleMatch(k, folder, sessions, running, title, prefix) {
+  if (!prefix || !folder) return;
+  const matches = sessions.filter(s => s.kind === 'codex' && s.cwd === folder &&
+    (prefix === title ? s.title === title : s.title.startsWith(prefix)));
+  if (matches.length !== 1) return;
+  const s = matches[0];
+  if (running[s.id]) return running[s.id].length ? s.id : undefined;
+  // An idle CLI can release its rollout. Require a complete title and a new CLI
+  // thread created during this terminal's lifetime, not just a recent update.
+  if (k.reported && k.turn > 0 && k.created_ms && s.cliCreated >= k.created_ms && !s.archived &&
+      prefix === title && title.length < 120 && k.title.includes(' | ')) return s.id;
+}
+
+// A launch label says what was requested, not what the CLI is showing now.
+export function resolveSessions(running, terminals, sessions, { links, previous = {} } = {}) {
+  const byId = new Map(sessions.map(s => [s.id,s]));
+  const open = Object.entries(running), choices = new Map(), bindings = {};
+  for (const k of terminals) {
+    if (k.address.includes('/') || (k.state && k.state !== 'live')) continue;
+    const kind = terminalKind(k), fg = k.foreground?.pid, pid = fg ?? k.pid;
+    if (!kind && (k.foreground?.name || k.foreground?.argv?.length || k.argv?.length)) continue;
+    const old = previous[k.address], folder = canon(k.foreground?.cwd || k.cwd, links);
+    const prior = k.pid && k.created_ms && old?.kind === kind && old.pid === k.pid && old.created_ms === k.created_ms &&
+      (!fg || old.fg === fg) && old.sid;
+    const requested = kind && requestedId(k, kind, sessions);
+    const title = kind === 'codex' ? threadTitle(k.title) : '', prefix = title.replace(/(\.\.\.|…)$/, '');
+    const titled = title && titleMatch(k, folder, sessions, running, title, prefix);
+    const conflicts = id => prefix && k.reported && k.title.includes(' | ') && (prefix === title
+      ? title.slice(0,120) !== byId.get(id)?.title : !byId.get(id)?.title?.startsWith(prefix));
+    // Prefer the process nearest the foreground over its nested agents.
+    const held = pid ? open.filter(([,chain]) => chain.includes(pid)) : [];
+    const depth = Math.min(...held.map(([,chain]) => chain.indexOf(pid)));
+    const nearest = held.filter(([,chain]) => chain.indexOf(pid) === depth);
+    const owner = nearest.length === 1 && nearest[0][0];
+    const shared = kind === 'codex' && nearest.length > 1 && nearest.every(([,chain]) => chain[0] === nearest[0][1][0]);
+    let id, rank;
+    // Even one remaining file in a shared daemon can belong to a different CLI.
+    if (owner && (kind !== 'codex' || running[owner][0] === pid || (k.foreground?.argv ?? k.argv)?.includes('--no-daemon') ||
+        owner === titled || ((!requested || owner === requested) && !conflicts(owner)))) {
+      id = owner; rank = 3;
+    } else if (!held.length || shared || (kind === 'codex' && owner)) {
+      if (titled && (titled === prior || k.reported)) {
+        id = titled; rank = 2;
+      } else if (kind === 'codex' && prior && !titled && (!title || title === byId.get(prior)?.title)) {
+        id = prior; rank = 2;
+      } else if (requested && !conflicts(requested)) {
+        id = requested; rank = 2;
+      } else if (titled) {
+        id = titled; rank = 1;
+      }
+    }
+    const s = byId.get(id);
+    if ((kind === 'codex' || kind === 'claude') && k.pid) {
+      bindings[k.address] = { kind, pid:k.pid, created_ms:k.created_ms, fg:fg ?? (prior ? old.fg : undefined), sid:null };
+    }
+    if (!s || (kind && s.kind !== kind)) continue;
+    const other = choices.get(id);
+    if (!other || other.rank < rank) choices.set(id,{ rank, address:k.address });
+    else if (other.rank === rank) other.address = null;
+  }
+  const here = {}, ambiguous = new Set();
+  for (const [id,{ address }] of choices) {
+    if (!address) { ambiguous.add(id); continue; }
+    here[id] = address;
+    if (bindings[address]) Object.assign(bindings[address], { sid:id, cwd:byId.get(id).cwd });
+  }
+  return { here, bindings, ambiguous };
+}
+
+export function sessionsHere(running, terminals, sessions, options) {
+  return resolveSessions(running, terminals, sessions, options).here;
+}
+
+const slotName = (id, slot) => {
+  const compact = id.replaceAll('-', '');
+  return slot ? 'c' + slot.toString(16).padStart(3,'0') + compact.slice(4) : compact;
+};
+
+// A switched terminal can still own the original core name, tab and space.
+export function conversationSlot(id, space, terminals, spaces) {
+  const used = new Set(terminals.filter(k => k.state === 'live').flatMap(k => [k.name,k.labels?.['herdr.tab'],k.labels?.['herdr.space']]));
+  for (const w of spaces) {
+    used.add(w.id);
+    for (const t of w.tabs) used.add(t.id);
+  }
+  for (let slot = 0; slot <= 0xfff; slot++) {
+    const name = slotName(id, slot), tab = 'tb' + name;
+    if (!used.has(name) && !used.has(tab) && (space || !used.has('sp' + name))) return { space:space ?? 'sp' + name, tab, slot };
+  }
+  throw new Error('No available session name');
+}
+
+export function managedId(k) {
+  const id = k.labels?.[KEY], slot = Number(k.labels?.[KEY + '.slot'] ?? 0);
+  if (typeof id !== 'string' || !id || k.state !== 'live' || k.address.includes('/') ||
+      !Number.isInteger(slot) || slot < 0 || slot > 0xfff || k.name !== slotName(id,slot) ||
+      (slot && k.labels['herdr.tab'] !== 'tb' + k.name)) return null;
+  const argv = k.argv;
+  return argv?.length === 3 && argv[2] === id && Object.hasOwn(resumeFlag, argv[0]) && argv[1] === resumeFlag[argv[0]] ? id : null;
+}
+
+export function conversationArgs(s, space, tab, slot = 0) {
+  const name = slotName(s.id,slot);
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(s.id) || name.length > 32 || !Object.hasOwn(resumeFlag, s.kind)) throw new Error('Invalid session');
+  return ['run', '--json', '--bg', '--rm', '--no-parent', '--name', name, '--cwd', s.cwd,
+    ...(slot ? ['--label', KEY + '.slot=' + slot] : []),
+    '--label', KEY + '=' + s.id, '--label', 'herdr.space=' + space, '--label', 'herdr.tab=' + tab, '--', ...resumeArgv(s)];
+}
+
+export function reporting(k) {
+  const app = k.report?.app ?? k.status?.app;
+  return k.reported && app && (app === k.argv?.[0] || (app === 'claude-code' && k.argv?.[0] === 'claude')
+    || (app === 'antigravity' && k.argv?.[0] === 'agy'));
+}
+
+export function idleCandidate(k, a, terms, focus) {
+  return !!managedId(k) && a?.address === k.address && a.status === 'idle' && k.status === 'idle' && reporting(k) &&
+    !a.pinned && !a.focused && !k.selection && focus?.tab !== a.tab && focus?.terminal !== k.address && focus?.shown !== k.address &&
+    !terms.some(t => t.state === 'live' && t.parent === k.address);
+}
+
+// A non-empty or unrecognised editor may hold a draft. Never guess from 'idle' alone.
+export function emptyPrompt(screen) {
+  const lines = screen.trimEnd().split('\n').slice(-10).map(line => line.trim());
+  const i = lines.findLastIndex(line => /^[›❯]/.test(line));
+  if (i < 0 || !/^[›❯]$/.test(lines[i])) return false;
+  const next = lines.slice(i + 1).find(Boolean);
+  return !next || /^─{5,}$/.test(next);
+}
+
 // What opening a project or a session runs. A new space joins its section when it appears.
 export function openProject(project, config) {
   return { adding: { [project.folder]: placeOf(config, project.folder) }, commands: [['space.new', { name: project.name, folder: project.folder, machine: '' }]] };
@@ -337,7 +595,7 @@ export function openProject(project, config) {
 export function openSession(s, { config, index, homes }) {
   const argv = resumeArgv(s), tab = s.title.slice(0, 60), home = homes.get(s.project);
   if (home) return { commands: [['space.select', { id: home }], ['tab.new', { space: home, folder: s.cwd, name: tab, argv }]] };
-  const project = index.projects.find(p => p.folder === s.project);
+  const project = projectsOf(index, config).find(p => p.folder === s.project);
   const section = project ? placeOf(config, project.folder) : config.imports?.[s.section] ?? 'projects';
   return { adding: { [s.cwd]: section }, commands: [['space.new', { name: project?.name ?? s.cwd.split('/').filter(Boolean).pop(), folder: s.cwd, tab, argv, machine: '' }]] };
 }
@@ -353,4 +611,26 @@ export function folderChoices({ known = [], open = [], beside = [], query = '' }
   // Enter takes the first row, so a folder named for the query beats one that only sits under it.
   const rank = c => { const name = c.name.toLowerCase(); return name.startsWith(q) ? 0 : name.includes(q) ? 1 : 2; };
   return all.sort((a, b) => a.open - b.open || rank(a) - rank(b));
+}
+
+
+export const HISTORY_FIRST = 5;
+// Limit by recency before applying the user's order within the visible page.
+export function projectFeed(sessions, saved, { at, order, priority }, limit = HISTORY_FIRST) {
+  const items = sessions.map(session => ({ key: session.tab.id, session, at: at(session), rank: session.urgency }));
+  for (const past of saved) {
+    const live = past.live?.session;
+    const recent = past.recent ?? past.at;
+    items.push({ key: past.id, past, at: live ? Math.max(recent, at(live, past)) : recent, rank: live?.urgency ?? 0 });
+  }
+  const pinsFirst = (a, b) => Number(!!b.past?.localPin) - Number(!!a.past?.localPin);
+  items.sort((a, b) => pinsFirst(a,b) || b.at - a.at);
+  const page = items.slice(0, limit);
+  return { rows: priority ? page.sort((a, b) => b.rank - a.rank) : inOrder(page, order, i => i.key).sort(pinsFirst), more: items.length - page.length };
+}
+
+export function initials(name) {
+  const parts = name.replace(/([a-z])([A-Z])/g, '$1 $2').match(/[\p{L}\p{N}]+/gu) ?? [];
+  const letters = parts.length > 1 ? parts.map(p => Array.from(p)[0]) : Array.from(parts[0] || '?');
+  return letters.slice(0, 2).join('').toUpperCase();
 }

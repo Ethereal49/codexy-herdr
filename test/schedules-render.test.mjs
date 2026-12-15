@@ -2,7 +2,7 @@
 // real mod code, fake elements that keep their handlers, a fake disk and a fake `codex`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { loadMod } from './herdr.mjs';
 import * as model from '../mods/codexy-schedules/model.mjs';
 
 const THREAD = '00000000-0000-4000-8000-000000000017';
@@ -56,14 +56,10 @@ function world({ overlay = undefined, list = [], scan = {}, index = {}, codexRes
       return null;
     },
     appHome: () => '/app', theme: () => new Proxy({}, { get: () => '#aabbcc' }), run: (...a) => w.runs.push(a), props: () => (w.overlay === undefined ? {} : { overlay: w.overlay }),
-    closeOverlay: id => w.closed.push(id), notify: n => w.notes.push(n), m: model,
+    closeOverlay: id => w.closed.push(id), notify: n => w.notes.push(n),
     shared: k => w.shared.get(k), setShared: (k, v) => { w.sets++; w.shared.set(k, v); },
-    console: { log() {} },
   };
-  const source = readFileSync(new URL('../mods/codexy-schedules/main.js', import.meta.url), 'utf8')
-    .replace(/^import .*;\n/gm, '').replace('export default class', 'class');
-  const names = Object.keys(w.env);
-  const Schedules = Function(...names, `${source}\nreturn Schedules;`)(...names.map(k => w.env[k]));
+  const { default: Schedules } = loadMod('codexy-schedules/main.js',w.env);
   w.tasks = () => JSON.parse(w.files.get('/app/codexy-schedules/tasks.json') ?? '{"tasks":[]}').tasks;
   w.seed = tasks => w.files.set('/app/codexy-schedules/tasks.json', JSON.stringify({ version: 1, tasks }));
   w.make = () => {

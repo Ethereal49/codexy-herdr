@@ -5,6 +5,8 @@ licensed under Apache License 2.0:
 
 - layouts/codexy-herdr.json modifies Herdr Desktop v0.1.12's main layout.
 - mods/codexy-projects/support.js modifies Herdr Desktop v0.1.12's spaces mod.
+- mods/codexy-projects/tabs.js modifies Herdr Desktop v0.1.21's tabs mod.
+- mods/codexy-files/main.js modifies Herdr Desktop v0.1.21's files mod.
 
 Icons styled after Lucide: see licenses/Lucide.txt for the Lucide and
 Feather license notices. Other Herdr interface assets load from the

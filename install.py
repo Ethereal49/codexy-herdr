@@ -40,7 +40,7 @@ def install(skip_skill):
 
     pending = []
     for source, target in pairs:
-        files = sorted(p.relative_to(source) for p in source.iterdir() if p.is_file()) if source.is_dir() else [Path(".")]
+        files = sorted(p.relative_to(source) for p in source.iterdir() if p.is_file() and p.name not in {"gpui-kit.d.ts", "jsconfig.json"}) if source.is_dir() else [Path(".")]
         if target.exists() or target.is_symlink():
             if target.is_symlink() or source.is_dir() != target.is_dir() or not all(
                 (target / name if source.is_dir() else target).is_file()

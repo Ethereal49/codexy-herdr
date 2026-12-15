@@ -503,7 +503,7 @@ export default class Schedules extends View {
     const problem = when ? (codex ? (rule ? null : 'Use 5m, 2h, 1d, a daily or weekly cron line, or an RRULE') : m.scheduleError(when, now)) : null;
     const hint = problem ?? (!when ? (takeover ? `Herdr’s clock can’t run “${m.describeRrule(row.codex.rrule)}” as written. Say when.` : '')
       : codex ? `${m.describeRrule(rule)}. The app works out the next run.`
-      : `${m.describeSchedule(when)}, next at ${m.clockTime(m.nextRun(when, now, now), now)}.`);
+      : `${m.describeSchedule(when)}, next at ${m.clockTime(takeover ? m.takeoverDue(row.codex, when, now) : m.nextRun(when, now), now)}.`);
     return v_flex().size_full().min_h(0)
       .child(h_flex().h(46).pl(16).pr(10).gap(8).items_center().flex_none().border_b(1).border_color(t.border)
         .child(div().flex_1().min_w(0).truncate().text_size(14.5).font_semibold().child(takeover ? 'Run in Herdr' : `Edit: ${row.name}`)))

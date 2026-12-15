@@ -305,6 +305,17 @@ test('running a taken-over task early doesn\'t lose the turn it kept from the ap
   assert.equal(m.claim(t, 5000000, 'r').nextRunAt, 5000000 + 2 * 3600000, 'and when that turn comes, the next is a period on');
 });
 
+test('takeover uses the edited schedule and never fires a wall-clock turn twice for Codex jitter', () => {
+  const now = at(2026, 12, 12, 7, 24);
+  const a = automation({ rrule: 'FREQ=DAILY;BYHOUR=9;BYMINUTE=0', next_run_at: at(2026, 12, 12, 9) - 54000 });
+  const take = schedule => m.takeover(a, { prompt: 'check', schedule }, now, 'test');
+  assert.equal(take('26 7 * * *').nextRunAt, now + 2 * MIN);
+  assert.equal(take('1h').nextRunAt, now + 60 * MIN);
+  const kept = take('0 9 * * *');
+  assert.equal(kept.nextRunAt, at(2026, 12, 12, 9));
+  assert.equal(m.claim(kept, kept.nextRunAt, 'r').nextRunAt, at(2026, 12, 13, 9));
+});
+
 test('a paused automation stays paused when taken over', () => {
   const t = m.takeover(automation({ status: 'PAUSED', next_run_at: null }), { prompt: 'look', schedule: '2h' }, 1000000, 'c1');
   assert.equal(t.status, 'paused');

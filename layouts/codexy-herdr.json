@@ -10,11 +10,14 @@
           "id": "brand",
           "type": "block",
           "content": {
-            "mod": "workspace-chrome"
+            "mod": "codexy-projects",
+            "props": {
+              "mode": "brand"
+            }
           },
           "window_drag": true,
           "size": {
-            "px": 46
+            "px": 86
           }
         },
         {
@@ -61,7 +64,7 @@
       "size": {
         "px": 360
       },
-      "min": 44,
+      "min": 138,
       "max": 520,
       "background": "chrome",
       "resizable": false
@@ -71,85 +74,133 @@
       "type": "column",
       "children": [
         {
-          "id": "tabs",
-          "type": "block",
-          "content": {
-            "mod": "tabs"
-          },
-          "size": {
-            "px": 42
-          },
-          "window_drag": true
-        },
-        {
-          "id": "work-body",
+          "id": "tab-strip",
           "type": "row",
+          "size": {
+            "px": 56
+          },
+          "resizable": false,
           "children": [
             {
-              "id": "main",
+              "id": "home-tab",
               "type": "block",
               "content": {
-                "tab": "active",
-                "pane": {
-                  "header": {
-                    "content": {
-                      "mod": "pane"
-                    },
-                    "reveal": "always",
-                    "height": 30,
-                    "position": "top"
+                "mod": "codexy-projects",
+                "props": {
+                  "mode": "home-tab"
+                }
+              },
+              "size": {
+                "px": 88
+              }
+            },
+            {
+              "id": "tabs",
+              "type": "block",
+              "content": {
+                "mod": "codexy-projects",
+                "props": {
+                  "mode": "section-tabs"
+                }
+              },
+              "window_drag": true
+            }
+          ]
+        },
+        {
+          "id": "desk",
+          "type": "stack",
+          "active": "work-body",
+          "children": [
+            {
+              "id": "work-body",
+              "type": "row",
+              "children": [
+                {
+                  "id": "main",
+                  "type": "block",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "header": {
+                        "content": {
+                          "mod": "pane"
+                        },
+                        "reveal": "always",
+                        "height": 30,
+                        "position": "top"
+                      },
+                      "background": "background",
+                      "border": {
+                        "width": 1,
+                        "color": "border"
+                      },
+                      "focus": {
+                        "width": 1,
+                        "color": "accent"
+                      },
+                      "radius": 10,
+                      "gap": 8,
+                      "lone": true
+                    }
+                  }
+                },
+                {
+                  "id": "panel",
+                  "type": "column",
+                  "children": [
+                    {
+                      "id": "panel-body",
+                      "type": "stack",
+                      "children": [
+                        {
+                          "id": "files",
+                          "type": "block",
+                          "content": {
+                            "mod": "codexy-files"
+                          }
+                        },
+                        {
+                          "id": "changes",
+                          "type": "block",
+                          "content": {
+                            "mod": "changes"
+                          }
+                        }
+                      ],
+                      "active": "files"
+                    }
+                  ],
+                  "size": {
+                    "px": 368
                   },
-                  "background": "background",
-                  "border": {
-                    "width": 1,
-                    "color": "border"
-                  },
-                  "focus": {
-                    "width": 1,
-                    "color": "accent"
-                  },
-                  "radius": 10,
-                  "gap": 8,
-                  "lone": true
+                  "min": 280,
+                  "max": 900,
+                  "hidden": true
+                }
+              ],
+              "padding": 8,
+              "gap": 8
+            },
+            {
+              "id": "home",
+              "type": "block",
+              "content": {
+                "mod": "codexy-projects",
+                "props": {
+                  "mode": "home"
                 }
               }
             },
             {
-              "id": "panel",
-              "type": "column",
-              "children": [
-                {
-                  "id": "panel-body",
-                  "type": "stack",
-                  "children": [
-                    {
-                      "id": "files",
-                      "type": "block",
-                      "content": {
-                        "mod": "files"
-                      }
-                    },
-                    {
-                      "id": "changes",
-                      "type": "block",
-                      "content": {
-                        "mod": "changes"
-                      }
-                    }
-                  ],
-                  "active": "files"
-                }
-              ],
-              "size": {
-                "px": 368
-              },
-              "min": 280,
-              "max": 900,
-              "hidden": true
+              "id": "pr-inbox",
+              "type": "block",
+              "content": {
+                "mod": "codexy-projects",
+                "props": { "mode": "pr-inbox" }
+              }
             }
-          ],
-          "padding": 8,
-          "gap": 8
+          ]
         },
         {
           "id": "status",
@@ -177,6 +228,6 @@
   "titlebar": "none",
   "traffic_lights": [
     12,
-    16
+    14
   ]
 }

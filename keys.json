@@ -1,5 +1,11 @@
 {
   "layout:codexy-herdr": {
-    "cmd-shift-s": "mod.open:codexy-schedules"
+    "cmd-shift-s": "mod.open:codexy-schedules",
+    "cmd-b": "codexy-projects.sidebar",
+    "cmd-ctrl-[": "codexy-projects.back",
+    "cmd-ctrl-]": "codexy-projects.forward",
+    "cmd-shift-t": "codexy-projects.restore",
+    "cmd-shift-u": "codexy-projects.unread",
+    "cmd-alt-u": "codexy-projects.activity"
   }
 }
