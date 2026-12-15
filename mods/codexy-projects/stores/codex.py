@@ -8,6 +8,11 @@ from urllib.parse import quote
 from . import HOME, clean, nearest
 
 CODEX = os.environ.get('CODEX_HOME') or os.path.join(HOME, '.codex')
+SIDE_CHAT = 'tui_side_chat'
+
+
+def optional_thread_column(db, name):
+    return name if any(col[1] == name for col in db.execute('pragma table_info(threads)')) else 'null'
 
 
 def codex_owners(listed):
@@ -23,7 +28,9 @@ def codex_owners(listed):
     if not files or not os.path.isfile(path):
         return
     with closing(sqlite3.connect(f'file:{quote(path)}?mode=ro', uri=True, timeout=1)) as db:
-        for sid, rollout in db.execute('select id, rollout_path from threads'):
+        # A CLI can hold both its main rollout and a side chat open.
+        origin = optional_thread_column(db, 'thread_source')
+        for sid, rollout in db.execute(f'select id, rollout_path from threads where {origin} is not ?', (SIDE_CHAT,)):
             owners = files.get(rollout)
             if owners:
                 yield sid, next(iter(owners)) if len(owners) == 1 else None
@@ -101,7 +108,7 @@ def read_codex(skipped, raw_paths):
     db = sqlite3.connect(f'file:{quote(db_path)}?mode=ro', uri=True)
     try:
         children = {row[0] for row in db.execute('select child_thread_id from thread_spawn_edges')}
-        created = 'created_at_ms' if any(col[1] == 'created_at_ms' for col in db.execute('pragma table_info(threads)')) else 'null'
+        created = optional_thread_column(db, 'created_at_ms')
         rows = db.execute('select id, rollout_path, cwd, name, title, preview, source, thread_source, archived, is_pinned, '
                           f'recency_at_ms, updated_at_ms, {created} from threads').fetchall()
     finally:
@@ -111,6 +118,8 @@ def read_codex(skipped, raw_paths):
             skipped['sub-agent'] += 1
         elif origin == 'automation':
             skipped['automation'] += 1
+        elif origin == SIDE_CHAT:
+            skipped['side chat'] += 1
         elif not (preview or '').strip():
             skipped['empty'] += 1
         elif not (rollout and (os.path.exists(rollout) or os.path.exists(rollout + '.zst'))) or not cwd or not os.path.isdir(cwd):

@@ -18,13 +18,15 @@ Use Herdr **Desktop**. The integrated layout was tested on macOS with Herdr Desk
    herdr-app do layout.switch --name codexy-herdr
    ```
 
-3. Choose **Herdr ⌄ → Import sessions**. Select projects or individual conversations. You can search by title or by tool. Open a row to continue in its original directory.
+3. Choose **Herdr ⌄ → Import sessions**. Search by title or tool and select projects or individual conversations. Open a row to continue in its original directory.
 
 The installer adds the layout, four mods, layout-only shortcuts and the [Codex scheduling skill](skills/codexy-schedule/SKILL.md). It stops on a conflict. Add `--no-skill` to omit the skill. Start a fresh Codex session to see a newly installed skill.
 
 The [Herdr Gallery](https://herdr.dev/layouts) uses the layout, the **complete** mod folders and the keys in `keys.json`. It does not install the skill. To add it separately, copy `skills/codexy-schedule/` to `${CODEX_HOME:-$HOME/.codex}/skills/`.
 
 ## Keep sessions in the sidebar
+
+Herdr lists each main Codex conversation without adding separate rows for its side chats.
 
 A **green dot** on the tool icon means open in Herdr, even if the agent is idle. A **ring** means open in another app. A saved conversation has **no marker**. These marks are separate from working, unread and approval status.
 
