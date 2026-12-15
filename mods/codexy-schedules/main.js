@@ -3,7 +3,7 @@
 // here and the Codex app's can be changed; Claude's are read.
 import { View, div, svg, image } from 'gpui-kit';
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from 'gpui-base';
-import { agents, panes, exec, readTextFile, writeTextFile, appHome, theme, run, props, closeOverlay, notify, shared, setShared } from 'herdr';
+import { checking, agents, panes, exec, readTextFile, writeTextFile, appHome, theme, run, props, closeOverlay, notify, shared, setShared } from 'herdr';
 import * as m from './model.mjs';
 
 const TICK = 30000, SCAN_EVERY = 120000, PANEL_REFRESH = 20000, PANEL_HEIGHT = 640;
@@ -28,7 +28,7 @@ async function change(edit) {
   for (let attempt = 0; ; attempt++) {
     const { text, tasks } = await load();
     const next = edit(tasks);
-    if (next === null) return tasks;
+    if (next === null) return null;
     try {
       await writeTextFile(FILE(), JSON.stringify({ version: 1, tasks: next }, null, 2), text);
       return next;
@@ -38,7 +38,14 @@ async function change(edit) {
   }
 }
 
-const update = (id, edit) => change(tasks => tasks.map(t => t.id === id ? edit(t) : t));
+async function update(id, edit) {
+  const saved = await change(tasks => {
+    const task = tasks.find(t => t.id === id);
+    const next = task && edit(task);
+    return next ? tasks.map(t => t === task ? next : t) : null;
+  });
+  return saved?.find(t => t.id === id);
+}
 
 async function python(...args) {
   const r = await exec('python3', ['-I', SCAN(), ...args]);
@@ -53,9 +60,8 @@ async function codexOp(...args) {
   return JSON.parse(r.stdout);
 }
 
-// A broken read here costs only the guard against stacking; the agent's status still applies.
 async function pendingFor(thread) {
-  try { return (await python('pending', thread)).pending; } catch { return 0; }
+  try { return (await python('pending', thread)).pending; } catch { return null; }
 }
 
 async function nameOf(thread) {
@@ -65,13 +71,8 @@ async function nameOf(thread) {
 // Claims the run on disk, then sends it. `force` is Run now, which goes even if it isn't due.
 async function deliver(id, force) {
   const now = Date.now(), runId = now.toString(36);
-  let task = null;
-  await change(tasks => {
-    const t = tasks.find(x => x.id === id);
-    if (!t || (!force && (t.status !== 'active' || t.nextRunAt > now))) return null;
-    task = t;
-    return tasks.map(x => x.id === id ? m.claim(x, now, runId) : x);
-  });
+  const task = await update(id, t =>
+    force || m.decide(t, now, null, 0).action === 'deliver' ? m.claim(t, now, runId) : null);
   if (!task) return;
   const live = m.agentFor(task, agents()) !== null;
   let result = 'queued', detail = null;
@@ -84,6 +85,7 @@ async function deliver(id, force) {
   }
   await update(id, t => m.record(t, runId, result, detail));
   if (result === 'failed') notify({ title: `Schedule failed: ${task.name}`, body: detail ?? undefined, level: 'error' });
+  else if (result === 'unknown') notify({ title: `Delivery unconfirmed: ${task.name}`, body: detail, level: 'warning' });
   else if (!live) notify({
     title: `Running in the background: ${task.name}`,
     body: 'No terminal is showing this session. Click to open it.',
@@ -95,7 +97,7 @@ async function deliver(id, force) {
 export default class Schedules extends View {
   init(_props, cx) {
     if (props()?.overlay !== undefined) this.initPanel(cx);
-    else this.initClock(cx);
+    else if (!checking()) this.initClock(cx);
   }
 
   // The clock: lives in the layout's block for as long as the layout shows.
@@ -142,16 +144,18 @@ export default class Schedules extends View {
 
   async step(t) {
     const now = Date.now();
-    if (m.decide(t, now, null, 0).action === 'wait') return;
+    if (m.decide(t, now, null, 0).action !== 'deliver') return;
     const name = await nameOf(t.thread) ?? t.threadName ?? null;
     if (name !== (t.threadName ?? null)) await update(t.id, x => ({ ...x, threadName: name }));
     const agent = m.agentFor(t, agents(), name);
-    const { action, reason } = m.decide(t, now, agent, await pendingFor(t.thread));
+    const pending = await pendingFor(t.thread);
+    const { action, reason } = m.decide(t, now, agent, pending);
+    const current = x => x.nextRunAt === t.nextRunAt && x.status === 'active';
     if (action === 'deliver') await deliver(t.id);
     else if (action === 'skip') {
-      await update(t.id, x => m.skip(x, now, reason));
+      if (!await update(t.id, x => current(x) ? m.skip(x, now, reason) : null)) return;
       notify({ title: `Schedule skipped: ${t.name}`, body: reason, level: 'warning', ...(agent ? { action: { name: 'agent.focus', args: { terminal: agent.address } } } : {}) });
-    } else if (action === 'defer' && t.deferred !== reason) await update(t.id, x => ({ ...x, deferred: reason }));
+    } else if (action === 'defer' && t.deferred !== reason) await update(t.id, x => current(x) ? { ...x, deferred: reason } : null);
   }
 
   // Agents ask for schedules by dropping a file here; see the codexy-schedule skill.
@@ -171,7 +175,8 @@ export default class Schedules extends View {
         error = error ?? m.taskError(entry, now);
         if (error) notify({ title: 'A schedule from an agent was refused', body: `${name}: ${error}`, level: 'error' });
         else {
-          const task = m.newTask({ ...entry, threadName: await nameOf(entry.thread), createdBy: 'agent' }, now, id);
+          const { thread, name: title, schedule, prompt, cwd, terminal } = entry;
+          const task = m.newTask({ thread, name: title, schedule, prompt, cwd, terminal, threadName: await nameOf(thread), createdBy: 'agent' }, now, id);
           await change(tasks => tasks.some(t => t.id === id) ? null : [...tasks, task]);
           notify({
             title: `An agent scheduled: ${task.name}`,
@@ -264,12 +269,17 @@ export default class Schedules extends View {
     this.formError = !s ? 'Pick a session' : !prompt ? 'Write what to send' : m.scheduleError(schedule, now);
     if (this.formError) { cx.notify(); return; }
     const task = m.newTask({ name: this.name.value(), schedule, prompt, thread: s.thread, terminal: s.terminal, threadName: s.name, cwd: s.cwd }, now, `p${now.toString(36)}`);
-    await this.act(cx, () => change(tasks => [...tasks, task]));
+    try { await change(tasks => [...tasks, task]); }
+    catch (e) {
+      this.formError = String(e.message ?? e);
+      cx.notify();
+      return;
+    }
     this.view = 'list';
     this.open = `herdr:${task.id}`;
     this.name.set_value('');
     this.message.set_value('');
-    cx.notify();
+    await this.reload(cx);
   }
 
   // One form for three jobs. `mode` is edit (of whichever kind of task) or takeover.

@@ -61,7 +61,8 @@ function cronNext(c, after) {
   const d = new Date(after);
   d.setSeconds(0, 0);
   d.setMinutes(d.getMinutes() + 1);
-  const limit = after + 2 * 366 * DAY;
+  // Feb 29 can be eight years away across a non-leap century.
+  const limit = after + 8 * 366 * DAY;
   while (d.getTime() <= limit) {
     if (!c.month.has(d.getMonth() + 1)) { d.setMonth(d.getMonth() + 1, 1); d.setHours(0, 0, 0, 0); continue; }
     if (!dayMatches(c, d)) { d.setDate(d.getDate() + 1); d.setHours(0, 0, 0, 0); continue; }
@@ -84,13 +85,16 @@ export function nextRun(text, after, anchor = after) {
 
 // Why a schedule can't be used, or null.
 export function scheduleError(text, now) {
-  if (!parseSchedule(text)) return 'Use 5m, 2h, 1d, or a cron line such as 0 9 * * 1-5';
-  let at = nextRun(text, now);
+  const c = parseSchedule(text);
+  if (!c) return 'Use 5m, 2h, 1d, or a cron line such as 0 9 * * 1-5';
+  const tooSoon = 'Runs must be at least 5 minutes apart, to save quota';
+  if (c.every) return c.every < MIN_GAP ? tooSoon : null;
+  let at = cronNext(c, now);
   if (at === null) return 'This schedule never runs';
-  for (let i = 0; i < 12; i++) {
-    const then = nextRun(text, at);
-    if (then === null) break;
-    if (then - at < MIN_GAP) return 'Runs must be at least 5 minutes apart, to save quota';
+  // Include the gap from the last slot of a day to the first slot of the next one.
+  for (let i = 0; i < c.hour.size * c.minute.size; i++) {
+    const then = cronNext(c, at);
+    if (then - at < MIN_GAP) return tooSoon;
     at = then;
   }
   return null;
@@ -325,6 +329,7 @@ export function decide(task, now, agent, pending) {
   if (task.status !== 'active') return { action: 'wait' };
   if (task.expiresAt && now >= task.expiresAt) return { action: 'expire' };
   if (now < task.nextRunAt) return { action: 'wait' };
+  if (pending === null) return { action: 'defer', reason: 'Could not read the Codex queue' };
   if (pending > 0) return { action: 'defer', reason: 'An earlier message is still queued' };
   if (agent?.status === 'working') return { action: 'defer', reason: 'The agent is working' };
   if (agent?.status === 'blocked') return { action: 'skip', reason: 'The agent is waiting for you' };
