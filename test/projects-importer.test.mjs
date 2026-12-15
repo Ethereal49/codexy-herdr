@@ -41,14 +41,21 @@ writeFileSync(join(codex, '.codex-global-state.json'), JSON.stringify({
     collapsedSectionIds: [`custom:${LATER}`],
   } } },
 }));
-const thread = (n, over = {}) => ({ id: id(n), rollout_path: rollout(n), cwd: app, name: null, title: `thread ${n}`, preview: 'hi', source: 'vscode', thread_source: 'user', archived: 0, is_pinned: 0, recency_at_ms: n * 1000, updated_at_ms: 1, created_at_ms:n, ...over });
+const thread = (n, over = {}) => ({
+  id: id(n), rollout_path: rollout(n), cwd: app, name: null, title: `thread ${n}`, preview: 'hi',
+  source: 'vscode', thread_source: 'user', attached_thread_parent_id: null, archived: 0, is_pinned: 0,
+  recency_at_ms: n * 1000, updated_at_ms: 1, created_at_ms: n, ...over,
+});
+const sideChat = thread(13, { thread_source: 'tui_side_chat', attached_thread_parent_id: id(3), cwd: nested });
 const threads = [
-  thread(1, { name: 'Named   thread\nacross lines' }),
+  thread(1, { name: 'Named   thread\nacross lines', attached_thread_parent_id: id(2) }),
   thread(2, { cwd: api, source:'cli', rollout_path: rollout(2, true) }), // compressed in place
   thread(3, { cwd: nested, thread_source: 'agent_created_thread', rollout_path:rollout(73) }),
-  thread(4, { archived: 1 }), thread(11, { archived: 1, thread_source: 'subagent' }), thread(5, { thread_source: 'subagent' }), thread(6, { thread_source: 'automation' }),
+  thread(4, { archived: 1, thread_source: null }), thread(11, { archived: 1, thread_source: 'subagent' }), thread(5, { thread_source: 'subagent' }), thread(6, { thread_source: 'automation' }),
   thread(7, { preview: '' }), thread(8, { rollout_path: join(codex, 'missing.jsonl') }), thread(9, { cwd: join(work, 'gone') }),
   thread(10), // a spawned child, known only by its edge
+  thread(12, { source: 'cli', thread_source: 'tui_side_chat', attached_thread_parent_id: id(2), cwd: api, title: 'thread 2' }),
+  sideChat,
 ];
 const columns = Object.keys(threads[0]);
 execFileSync('python3', ['-I', '-c', `
@@ -116,7 +123,7 @@ assert.deepEqual(run('preview','unknown',id(1)),[]);
 assert.equal(run('resume-candidates', 'codex', '', app, 'Named   thread\nacross lines | App')[0], id(1));
 assert.deepEqual(run('resume-candidates','codex','',app,'Starting another conversation | App'),[], 'never substitute the newest thread in the directory');
 assert.deepEqual(run('resume-candidates','codex','',app,''),[]);
-assert.deepEqual(run('resume-candidates','codex','',api,'thread 2 | Api'),[id(2)],'a CLI thread can have a title but no name');
+assert.deepEqual(run('resume-candidates','codex','',api,'thread 2 | Api'),[id(2)],'a side chat with the same title does not obscure the CLI thread');
 assert.deepEqual(run('resume-candidates', 'codex', '', "No such folder's path", ''), []);
 assert.deepEqual(run('resume-candidates', 'claude', String(process.pid), '', ''), [id(20)]);
 assert.deepEqual(run('resume-candidates', 'claude', '654321', '', ''), [], 'the file must name the same owner');
@@ -155,7 +162,7 @@ assert.equal(by[id(23)].title, 'AI title');
 assert.equal(by[id(23)].project, side);
 assert.equal(by[id(24)].project, null, 'home is no project');
 assert.deepEqual(index.skipped, {
-  'sub-agent': 5, automation: 4, empty: 2, 'folder or file gone': 3, 'scratch folder': 2, 'project folder gone': 1,
+  'sub-agent': 5, 'side chat': 2, automation: 4, empty: 2, 'folder or file gone': 3, 'scratch folder': 2, 'project folder gone': 1,
 }, 'everything left out is counted');
 assert(!JSON.stringify(index).includes('secret message'), 'rollouts stay unread');
 
@@ -192,8 +199,10 @@ writeFileSync(join(bin,'lsof'), `#!/bin/sh
 /bin/cat <<EOF
 p${process.pid}
 n${threads[2].rollout_path}
+n${sideChat.rollout_path}
 n${home}/another-store/rollout-2026-01-01T00-00-00-${id(1)}.jsonl
 p123
+n${threads[3].rollout_path}
 n${agy}/brain/${id(41)}
 n${presence}/${id(40)}.lock
 p456
@@ -208,6 +217,8 @@ EOF
 env.PATH = bin + ':' + env.PATH;
 for (const scan of [run('running'), run('resolve').running]) {
   assert(scan[id(3)]?.includes(process.pid), 'an open rollout belongs to the thread recorded for that path');
+  assert(!scan[sideChat.id], 'a side chat cannot claim the same terminal as its parent');
+  assert(Object.hasOwn(scan, id(4)), 'a thread without a recorded source still has an owner entry');
   assert(!scan[id(73)], 'a rollout filename can carry a different UUID');
   assert(!scan[id(1)], 'a similarly named rollout from a different store is not this conversation');
 }
