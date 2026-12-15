@@ -55,13 +55,21 @@ Object.defineProperty(globalThis,'localStorage',{ value:env.localStorage, config
 globalThis.window = { viewport_size:()=>({width:1200,height:800}) };
 const projects = (file, host = env) => loadMod('codexy-projects/' + file, host).default;
 const Main = projects('main.js');
-const SectionTabs = projects('tabs.js');
+const SectionTabs = projects('desk/tabs.js');
+const { toggleActivity } = loadMod('codexy-projects/desk/pages.js',env);
+const { mark } = loadMod('codexy-projects/preferences.js',env);
+const { addProject } = loadMod('codexy-projects/dialogs/open.js',env);
+function screen(Type = Main, context = cx) {
+  const host = new Type();
+  host.init({}, context);
+  return host.page;
+}
 const cx = {new:Cls=>new Cls(),focus_handle:()=>({focus(){}}),timer:{every(){},after(){}},spawn(){},notify(){},stop_propagation(){}};
 const flat = node => typeof node === 'object' && node ? [node,...node.items.flatMap(flat)] : [node];
 const byId = (nodes, id) => nodes.find(n => n?.attrs?.id === id);
 const presence = row => flat(row).find(n => ['Open in Herdr', 'Open in another app'].includes(n?.attrs?.tooltip))?.attrs.tooltip;
 const fired = name => calls.filter(c => c[0] === name);
-const view = new Main();view.init({},cx);
+const view = screen();
 state.set('space.colors',{a:'ansi6'});
 view.git[JSON.stringify([null,'/repo'])] = {name:'repo',branch:'feature/login',ahead:2,behind:1,repo:JSON.stringify([null,'/repo/.git']),linked:false};
 
@@ -80,7 +88,7 @@ view.git[JSON.stringify([null,'/repo'])] = {name:'repo',branch:'feature/login',a
   terms=ps.map(p=>({address:p.terminal,state:'live',program:p.program}));
   const stripMode={mode:'section-tabs'};
   inputProps=stripMode;
-  const strip=new Main();strip.init({},cx);
+  const strip = screen();
   const render=()=>flat(strip.render(cx));
   const ids=()=>render().filter(n=>n?.attrs?.id?.startsWith('tab-') && !['tab-scroll','tab-new','tab-list'].includes(n.attrs.id)).map(n=>n.attrs.id);
   const row=(space,index)=>byId(view.sessionLines(colors,space,{tab:space.tabs[index],agents:[]},0,{ps}).flatMap(flat),'session-'+space.tabs[index].id);
@@ -115,7 +123,7 @@ view.git[JSON.stringify([null,'/repo'])] = {name:'repo',branch:'feature/login',a
   assert.equal(fired('tab.select').at(-1)[1].id,'other');
   const popup=props=>{
     inputProps={...props,overlay:'menu'};
-    const v=new Main();v.init({},cx);
+    const v = screen();
     const tree=flat(v.render(cx));inputProps=stripMode;
     return tree;
   };
@@ -183,7 +191,7 @@ let nodes = flat(view.render(cx));
 function workspaceMenu() {
   const saved=inputProps;
   inputProps={mode:'workspace-menu',overlay:'ws'};
-  const menu=new Main();menu.init({},cx);
+  const menu = screen();
   const items=flat(menu.render(cx));inputProps=saved;
   return items;
 }
@@ -199,7 +207,7 @@ assert(nodes.some(n=>typeof n==='string'&&n.startsWith('Agents appear under')),'
 console.log('Project tree: icons, live titles, Git counters and empty hint passed.');
 
 {
-  const agy = new Main(); agy.init({},cx);
+  const agy = screen();
   const pane = ps[0], tab = sp[0].tabs[0];
   const program = {name:'Antigravity',key:'antigravity',agent:true,icon:'icons/antigravity.svg'};
   ps[0] = {...pane,program,title:'t1',app:'antigravity'};
@@ -214,7 +222,7 @@ console.log('Project tree: icons, live titles, Git counters and empty hint passe
   await Promise.all(pending);
   assert.deepEqual(requests,[['agy-titles','123']]);
   assert(flat(byId(show(),'ag-t1')).includes('优化首页布局'));
-  agy.toggleActivity();
+  toggleActivity(agy);
   const row = byId(show(),'activity-agent-t1');
   assert(flat(row).includes('优化首页布局'));
   assert(flat(row).some(n=>n?.kind===program.icon));
@@ -227,7 +235,7 @@ console.log('Project tree: icons, live titles, Git counters and empty hint passe
   ps[0].title = 'remote/t1';
   assert(flat(byId(show(),'activity-agent-remote/t1')).includes('Antigravity'));
   assert.equal(requests.length,1,'a remote AGY terminal never uses a local title');
-  agy.toggleActivity();
+  toggleActivity(agy);
   ps[0]=pane; sp[0].tabs[0]=tab;
   list=[]; execStub=hcStub=()=>{};
 }
@@ -280,14 +288,14 @@ assert(byId(nodes,'pin-t1') && byId(nodes,'visibility-t1') && byId(nodes,'option
   assert.equal(preview.props.address,'t1');
   assert(preview.at.x>600);
   assert.equal(fired('pane.focus').length,visits);
-  view.mark('t4',true);
+  mark('t4',true);
   const beforeActivity = terms;
   terms = [...terms,
     {address:'rest',parent:'t1',state:'live',status:'idle',name:'idle worker'},
     {address:'finished',parent:'t1',state:'live',status:'done',name:'finished worker'},
     {address:'gone',parent:'t1',state:'exited',status:'done'},
     {address:'from-shell',parent:'t2',state:'live',status:'working',name:'shell worker'}];
-  view.toggleActivity();
+  toggleActivity(view);
   let activity=flat(view.render(cx));
   const subIds = rows => rows.filter(n=>n?.attrs?.id?.startsWith('sub-')).map(n=>n.attrs.id);
   assert.deepEqual(subIds(activity),['sub-kid','sub-grand','sub-rest','sub-finished','sub-from-shell']);
@@ -307,7 +315,7 @@ assert(byId(nodes,'pin-t1') && byId(nodes,'visibility-t1') && byId(nodes,'option
   assert(state.get(KEY).unread.t4);
   byId(activity,'activity-agent-t4').attrs.on_click({},cx);
   assert(!state.get(KEY).unread.t4);
-  view.toggleActivity();
+  toggleActivity(view);
 }
 byId(nodes,'pin-t1').attrs.on_click({},cx);
 assert.deepEqual(fired('terminal.pin').at(-1)[1],{terminal:'t1',pinned:true});
@@ -326,7 +334,7 @@ assert.equal(fired('pane.focus').at(-1)[1].pane,'p3');
 assert(!state.get('codexy-projects').folded.a&&!state.get('codexy-projects').folded.projects,'jumping unfolds the way there');
 // Priority sorting through its menu.
 inputProps = {mode:'sort',overlay:'sort'};
-const sortMenu = new Main();sortMenu.init({},cx);
+const sortMenu = screen();
 const sortNodes = flat(sortMenu.render(cx));
 assert(sortNodes.includes('Priority'));
 byId(sortNodes,'sort-priority').attrs.on_click({},cx);
@@ -346,15 +354,15 @@ console.log('Agents in the tree: rows, focus, sub-agents, peek, pin, fold, count
   const layout = env.layout;
   let active = 'work-body';
   env.layout = () => ({children:[{id:'work',children:[{id:'desk',active}]}]});
-  const home = loadMod('codexy-projects/home.js',env);
+  const home = loadMod('codexy-projects/desk/pulse.js',env);
   const Panel = projects('main.js');
   inputProps = {mode:'home-tab'};
-  const button = new Panel();button.init({},cx);
+  const button = screen(Panel);
   byId(flat(button.render(cx)),'show-home').attrs.on_click({},cx);
   assert.deepEqual(fired('layout.select').at(-1)[1],{stack:'desk',child:'home'});
   active = 'home';
   inputProps = {mode:'home'};
-  const panel = new Panel();panel.init({},cx);
+  const panel = screen(Panel);
   const render = () => flat(panel.render(cx));
   const tree = render();
   const ids = nodes=>nodes.filter(n=>n?.attrs?.id?.startsWith('pulse-') && n.attrs.id!=='pulse-scroll').map(n=>n.attrs.id);
@@ -437,15 +445,14 @@ console.log('Agents in the tree: rows, focus, sub-agents, peek, pin, fold, count
   terms = [{address:'local',created_ms:400,state:'live',status:'working',reported:true,program:ps[0].program},
     {address:'host/local',created_ms:401,state:'live',status:'working',reported:true,program:ps[0].program}];
   record(tracker,[],terms,500);
-  const reader = new Panel();
-  reader.init({},cx);
+  const reader = screen(Panel);
   reader.wasHome=true;
   const deck = () => flat(reader.render(cx));
   let work;
   const poll = async () => { reader.pollTools({...cx,spawn:fn=>{work=fn(cx);}}); await work; };
   assert(flat(byId(deck(),'pulse-local')).includes('—'),'working alone is not a tool call');
   const sid = '12121212-1111-2222-3333-444444444444';
-  hcStub=async ([op,id])=>{
+  hcStub=async ([,id])=>{
     assert.equal(id,'local');
     return {code:0,stdout:JSON.stringify({created_ms:400,argv:['codex','resume',sid]})};
   };
@@ -757,7 +764,7 @@ release(dragNodes);
 assert.equal(state.get('codexy-projects').filedTabs.tab,'work','the heading still takes it');
 // The section gone, they go home.
 inputProps = {mode:'section-menu',section:'work',name:'Work',overlay:'sm'};
-const withFiled = new Main();withFiled.init({},cx);
+const withFiled = screen();
 byId(flat(withFiled.render(cx)),'remove-section').attrs.on_click({},cx);
 inputProps = {};
 dragNodes = flat(view.render(cx));
@@ -786,13 +793,13 @@ state.set('codexy-projects',{...state.get('codexy-projects'),sort:'manual',membe
 sp.pop();
 // Any section can be removed while another is left.
 inputProps = {mode:'section-menu',section:'projects',name:'Projects',overlay:'sm'};
-let sectionMenu = new Main();sectionMenu.init({},cx);
+let sectionMenu = screen();
 let sectionItems = flat(sectionMenu.render(cx));
 assert(sectionItems.includes('Its projects go to Work.'),'it says where they go');
 byId(sectionItems,'remove-section').attrs.on_click({},cx);
 assert.deepEqual(state.get('codexy-projects').sections.map(s=>s.id),['work'],'Projects can go');
 inputProps = {mode:'section-menu',section:'work',name:'Work',overlay:'sm'};
-sectionMenu = new Main();sectionMenu.init({},cx);
+sectionMenu = screen();
 sectionItems = flat(sectionMenu.render(cx));
 assert(!byId(sectionItems,'remove-section'),'the last section can\'t');
 assert(sectionItems.some(n=>typeof n==='string'&&n.startsWith('The last section stays')),'and says why');
@@ -801,13 +808,13 @@ dragNodes = flat(view.render(cx));
 assert(byId(dragNodes,'section-work')&&byId(dragNodes,'project-a'),'with Projects gone, its projects show in the section left');
 byId(workspaceMenu(),'global-add-project').attrs.on_click({},cx);
 assert(fired('codexy-projects.add-project').length);
-view.addProject(homeSection(state.get(KEY)));
+addProject(homeSection(state.get(KEY)), view.index);
 assert.equal(fired('overlay').at(-1)[1].props.section,'work','and new ones go there');
 state.set('codexy-projects',{...state.get('codexy-projects'),sections:[{id:'projects',name:'Projects'},{id:'work',name:'Work'}]});
 
 // Menus: project menu with keyboard; section dialog validates its name.
 inputProps = {mode:'project-menu',project:'a',overlay:'menu'};
-const popup = new Main();popup.init({},cx);
+const popup = screen();
 let menu = popup.render(cx);
 assert(flat(menu).includes('Close project'));
 assert(!flat(menu).includes('New worktree'),'worktree items wait for git');
@@ -819,7 +826,7 @@ assert.equal(popup.menuAt,1);
 menu.attrs.on_key_down({key:'enter'},cx);
 assert(calls.some(c=>c[0]==='space.rename' && c[1].id==='a'));
 inputProps = {mode:'section',overlay:'dlg'};
-const dialog = new Main();dialog.init({},cx);
+const dialog = screen();
 inputValue = '   ';dialog.submitSection();
 assert.equal(state.get('codexy-projects').sections.length,2,'a blank name saves nothing');
 inputValue = '新分组';dialog.submitSection();
@@ -867,7 +874,7 @@ byId(nodes,'rail-t3').attrs.on_click({},cx);
 assert.equal(fired('pane.focus').at(-1)[1].pane,'p3');
 assert(byId(nodes,'rail-search') && byId(nodes,'rail-activity'),'rail keeps search and Activity');
 inputProps = {mode:'brand'};
-const brand = new Main();brand.init({},cx);
+const brand = screen();
 const brandNodes = () => flat(brand.render(cx));
 const anchor = id => {
   const button = byId(brandNodes(),id);
@@ -895,7 +902,7 @@ assert.deepEqual(fired('order').at(-1)[1].length,3,'agent order is still set on 
     run:(name,args)=>{ if(name==='layout.select')desk=args.child; if(name==='pane.focus')current=args.pane; }};
   const Panel = projects('main.js',shell);
   inputProps={mode:'brand'};
-  const bar = new Panel();bar.init({},cx);
+  const bar = screen(Panel);
   const nav = id=>byId(flat(bar.render(cx)),id).attrs.on_click;
   assert(!nav('go-back'));
   current='p3';bar.render(cx);bar.render(cx);
@@ -919,13 +926,13 @@ assert.deepEqual(fired('order').at(-1)[1].length,3,'agent order is still set on 
     additions:3,deletions:2,files:1,body:['<h2>Description</h2><p>Summary text</p>',
       {title:'Paths',open:false,children:['file.txt',{title:'Inner',open:false,children:['Nested text']}]},'Footer'],branch:'fix',base:'main'};
   const data={viewer:'demo',warnings:[],rows:[pr,{...pr,id:'PR_2',url:url+'2',number:2,ci:'Passed',title:'Other PR',conflict:true,session:null}]};
-  const Inbox=projects('inbox.js',{...env,layout:()=>({children:[{id:'work',children:[{id:'desk',active:'pr-inbox'}]}]}),exec:async (_,args)=>{
+  const Inbox=projects('main.js',{...env,props:()=>({mode:'pr-inbox',links:{[url]:session}}),layout:()=>({children:[{id:'work',children:[{id:'desk',active:'pr-inbox'}]}]}),exec:async (_,args)=>{
     const [op]=args.slice(2);
     return {code:0,stdout:JSON.stringify(op==='detail'?pr:op==='changes'?{files:[{name:'index.py',patch:'+hello\n'.repeat(600)+'+last'}]}:data)};
   }});
-  const page=new Inbox({[url]:session},cx.focus_handle());
+  const page=screen(Inbox);
   const jobs=[], live={...cx,spawn:fn=>jobs.push(fn(live))};
-  const draw=()=>flat(page.render(live,()=>element('icon')));
+  const draw=()=>flat(page.render(live));
   inputValue='';
   page.refresh(live);
   while(jobs.length)await jobs.shift();
@@ -1010,7 +1017,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   terms = Object.values(details).map(d=>({...d,state:'live'}));
 
   // Before: the way in, and nothing else changes.
-  const fresh = new Main();fresh.init({},cx);
+  const fresh = screen();
   fresh.refreshIndex(live);
   await settle();
   assert.deepEqual(asked[0].slice(0,2),['python3','-I'],'the store is read with the isolated interpreter');
@@ -1026,7 +1033,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   // The dialog: nothing ticked, each level on its own.
   inputProps = {mode:'import',overlay:'i'};
   asked.length = 0;
-  const picking = new Main();picking.init({},live);
+  const picking = screen(Main, live);
   let dialog = flat(picking.render(cx));
   assert(dialog.includes('Reading Codex, Claude, AGY and Pi…'),'opens before the index is read');
   assert(dialog.some(n=>n?.kind==='input'),'with the search box already there, or its focus is lost');
@@ -1092,13 +1099,13 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   assert.equal(calls.filter(c=>c[0]==='codexy-projects.refresh').length,1,'the sidebar looks again');
   assert(JSON.parse(store.get('import')).sessions.length===9,'the index survives a restart');
   // Reopened, it starts from that choice and says Apply.
-  const reopened = new Main();reopened.init({},live);await settle();
+  const reopened = screen(Main, live);await settle();
   assert.deepEqual(reopened.picks.sections,{'codex-s':true});
   assert.equal(Object.keys(reopened.picks.sessions).length,9);
   assert(flat(reopened.render(cx)).find(n=>n?.attrs?.id==='picker-apply').items.includes('Apply'));
   // The store unreadable: the dialog says so.
   execStub = async () => ({code:1,stderr:'Traceback\nboom',stdout:''});
-  const broken = new Main();broken.init({},live);await settle();
+  const broken = screen(Main, live);await settle();
   assert(flat(broken.render(cx)).some(n=>typeof n==='string'&&/Could not read Codex, Claude, AGY and Pi.*boom/.test(n)),'a failed read says why');
   execStub = async (cmd,args) => { asked.push([cmd,...args]);return {code:0,stderr:'',stdout:JSON.stringify(args.at(-1)==='running'?running:args[2]==='resolve'?{...fresh.index,running}:index)}; };
   inputProps = {};
@@ -1130,7 +1137,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
     byId(nodes,row).attrs.on_click({},live);
     inputProps = {...fired('overlay').at(-1)[1].props,overlay:'chat'};
     assert.equal(inputProps.mode,'conversation');
-    const chat = new Main(); chat.init({},live);
+    const chat = screen(Main, live);
     assert(flat(chat.render(cx)).some(n=>n?.kind==='textarea'),'compose on the first frame');
     if (draft) {
       inputValue = draft;
@@ -1208,7 +1215,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
     await fresh.readRunning(running);
     width = 138;
     assert(byId(flat(fresh.render(cx)),'projects-rail'));
-    fresh.toggleActivity();
+    toggleActivity(fresh);
     assert.equal(fired('layout.resize').at(-1)[1].px,319);
     width = 270;
     assert(byId(flat(fresh.render(cx)),'activity-list'));
@@ -1437,11 +1444,11 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   assert(byId(tree,'history-h2'),'it came back once it stopped running here');
   assert(tree.includes('History 3'),'a session open elsewhere stays listed');
   assert.equal(presence(byId(tree,'history-h3')), 'Open in another app');
-  fresh.toggleActivity();
+  toggleActivity(fresh);
   assert.equal(presence(byId(flat(fresh.render(cx)),'activity-history-h3')), 'Open in another app');
-  fresh.toggleActivity();
+  toggleActivity(fresh);
   inputProps = {...warn.props,overlay:'w'};
-  const askPopup = new Main();askPopup.init({},cx);
+  const askPopup = screen();
   let askNodes = flat(askPopup.render(cx));
   assert(askNodes.includes('Open in another app'));
   byId(askNodes,'resume-cancel').attrs.on_click({},cx);
@@ -1507,7 +1514,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
 
   // The menus.
   inputProps = {mode:'closed-menu',overlay:'m',project:{folder:'/real/closed',name:'Closed'}};
-  const closedPopup = new Main();closedPopup.init({},cx);
+  const closedPopup = screen();
   let menu = flat(closedPopup.render(cx));
   byId(menu,'move-projects').attrs.on_click({},cx);
   assert.equal(state.get('codexy-projects').places['/real/closed'],'projects','moves a closed project');
@@ -1666,16 +1673,16 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
 
   // Add project: open at once on what's known, then what's nearby as it's read.
   tree = flat(fresh.render(cx));
-  fresh.addProject(homeSection(state.get(KEY)));
+  addProject(homeSection(state.get(KEY)), fresh.index);
   const add = fired('overlay').at(-1)[1];
   assert.equal(add.props.mode,'add-project');
   assert.equal(add.props.section,'projects');
   assert.deepEqual(add.props.known[0],{folder:'/real/repo',name:'Repo'});
   let releaseLs;
-  execStub = (cmd,args) => cmd==='ls' ? new Promise(done=>{ releaseLs = () => done({code:0,stderr:'',stdout:'nearby/\nrepo/\nnote.txt\n'}); }) : {code:0,stderr:'',stdout:'{}'};
+  execStub = cmd => cmd==='ls' ? new Promise(done=>{ releaseLs = () => done({code:0,stderr:'',stdout:'nearby/\nrepo/\nnote.txt\n'}); }) : {code:0,stderr:'',stdout:'{}'};
   inputProps = {...add.props,overlay:'a'};
   const pendingLs = [];
-  const adding = new Main();adding.init({},{...cx,spawn:fn=>{pendingLs.push(fn({notify(){}}));}});
+  const adding = screen(Main, {...cx,spawn:fn=>{pendingLs.push(fn({notify(){}}));}});
   let addNodes = flat(adding.render(cx));
   assert(addNodes.includes('Repo')&&addNodes.includes('Closed'),'known folders need no disk');
   assert(addNodes.includes('Reading nearby folders…'),'and the slow part says so');
@@ -1733,7 +1740,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   assert.equal(state.get('codexy-projects').places['/real/repo'],'projects');
 
   inputProps = {mode:'sort',overlay:'s'};
-  const sortPopup = new Main();sortPopup.init({},cx);
+  const sortPopup = screen();
   menu = flat(sortPopup.render(cx));
   byId(menu,'import-choose').attrs.on_click({},cx);
   assert.equal(calls.filter(c=>c[0]==='codexy-projects.import').length,1,'the popup asks the sidebar for the dialog');
@@ -1766,7 +1773,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   ps.splice(0,ps.length,...['one','shell','pair','pair','last-tab'].map((tab,i)=>({tab,terminal:'t'+(i+1),pane:'p'+(i+1),cwd:folder})));
   terms = ps.map((p,i)=>({address:p.terminal,state:'live',pid:i+1,foreground:{pid:i+1,argv:[['claude','zsh','pi','agy','codex'][i]]}}));
   list = ps.filter(p=>p.tab!=='shell').map(p=>agentOf(p.terminal,p.pane,p.tab,'idle','Live '+p.terminal,{name:'Agent',agent:true}));
-  const mount = () => {const v=new Main();v.init({},cx);v.shown.add('a');return v;};
+  const mount = () => {const v = screen();v.shown.add('a');return v;};
   let side=mount();
   side.setIndex(index);await side.readRunning(index.running);
   const draw = () => flat(side.render(cx));
@@ -1838,7 +1845,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   ps[0].terminal='t5';
   const beforeCancel=structuredClone(read());
   inputProps={mode:'tab-menu',overlay:'menu',target:{id:'last-tab',space:'a'}};
-  const menu=new Main();menu.init({},cx);
+  const menu = screen();
   byId(flat(menu.render(cx)),'close-session').attrs.on_click({},cx);
   inputProps={};
   assert.equal(fired('codexy-projects.close-session-last-tab').length,1);
@@ -1878,7 +1885,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   terms=ps.map((p,i)=>({address:p.terminal,pid:i+1,created_ms:100,state:'live',reported:true,turn:2,status:'idle',report:{app:'codex'},
     argv:['zsh','-l'],title:p.title,cwd,foreground:{pid:i+11,argv:['codex','--no-daemon',...(i?[]:['resume',fix.id])]}}));
   Object.assign(terms[0],{name,labels:{[KEY]:digest.id,'herdr.tab':tab}});
-  const side=new Main();side.init({},cx);side.shown.add('a');side.setIndex(index);
+  const side = screen();side.shown.add('a');side.setIndex(index);
   await side.readRunning(index.running);
   const draw=()=>flat(side.render(cx));
   let tree=draw();
@@ -1895,13 +1902,13 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   terms[1].foreground=detail;
   SectionTabs.open(tab);
   inputProps={mode:'section-tabs'};
-  const strip=new Main();strip.init({},cx);
+  const strip = screen();
   const stored = store.get('import');store.delete('import');
   assert(flat(byId(flat(strip.render(cx)),'tab-'+tab)).includes(fix.title),'the strip has its own local storage');
   store.set('import',stored);inputProps={};
-  side.toggleActivity();
+  toggleActivity(side);
   assert(flat(byId(draw(),'activity-agent-t1')).includes(fix.title));
-  side.toggleActivity();
+  toggleActivity(side);
   sp[0].tabs[0].name='My manual name';
   assert(flat(byId(draw(),'ag-t1')).includes('My manual name'));
   assert.deepEqual(state.get(KEY+'.linkedTitles'),{});
@@ -1932,7 +1939,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
   };
   byId(tree,'history-'+digest.id).attrs.on_click({},live);
   inputProps={...fired('overlay').at(-1)[1].props,overlay:'chat'};
-  const chat=new Main();chat.init({},live);await settle();
+  const chat = screen(Main, live);await settle();
   assert.equal(launched.length,1);
   assert.notEqual(terms[1].name,name,'the old terminal still reserves this core name');
   assert.notEqual(ps[1].tab,tab,'the new session must get a different native tab too');
@@ -1959,7 +1966,7 @@ console.log('Drag, menus, section dialog, adoption, rail and timers passed.');
     'rev-list --left-right --count HEAD...@{upstream}':{code:0,stdout:'2\t5\n',stderr:''},
   };
   execStub = async (cmd,args) => { seen.push(args.join(' '));return answers[args.join(' ')] ?? {code:1,stdout:'',stderr:'unexpected'}; };
-  const key = JSON.stringify([null,'/work/app']), git = new Main();git.init({},cx);
+  const key = JSON.stringify([null,'/work/app']), git = screen();
   await git.check(key,cx);
   assert.deepEqual(git.git[key],{name:'app',branch:'main',ahead:2,behind:5,repo:JSON.stringify([null,'/work/app/.git']),linked:false});
   assert(!seen.some(a=>/\bstatus\b/.test(a)),'never git status');

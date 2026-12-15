@@ -1,10 +1,15 @@
 // Adapted from Herdr Desktop v0.1.21's tabs mod for Codexy Herdr.
 import { div, svg, image } from 'gpui-kit';
-import { h_flex, v_flex, ScrollHandle } from 'gpui-base';
-import { spaces, panes, agents, run, openOverlay, closeOverlay, theme, window, shared, setShared, layout, settings } from 'herdr';
-import { sectionFor, sessionLead, sessionName, moved } from './model.mjs';
-import { KEY } from './profile.mjs';
-import { leaveHome, deskPage } from './home.js';
+import { v_flex, h_flex, ScrollHandle } from 'gpui-base';
+import {
+  spaces, panes, agents, theme, run, shared, setShared,
+  props, openOverlay, closeOverlay, layout, settings, window,
+} from 'herdr';
+import { MOD, KEY } from '../profile.mjs';
+import { sectionFor, sessionLead, sessionName, moved } from '../model.mjs';
+import { config } from '../preferences.js';
+import { linkedPanes, AgentTitles } from '../sessions/titles.js';
+import { deskPage, leaveHome } from './pages.js';
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -89,7 +94,7 @@ export default class SectionTabs {
   }
 
   static openMenu(id, space, address) {
-    openOverlay({ mod: 'codexy-projects', kind: 'popup', width: 226,
+    openOverlay({ mod: MOD, kind: 'popup', width: 226,
       props: { mode: 'tab-menu', target: { id, space, ...(address ? { address } : {}) } } });
   }
 
@@ -100,7 +105,7 @@ export default class SectionTabs {
     const end = () => {
       const local = agents().some(a => a.tab === id && !a.address.includes('/')) ||
         panes().some(p => p.tab === id && p.program?.agent && p.terminal && !p.terminal.includes('/'));
-      if (local) run('codexy-projects.close-session-' + id);
+      if (local) run(MOD + '.close-session-' + id);
       else run('tab.close', { id });
     };
     return root.child(item('rename-tab', 'Rename', done(() => run('tab.rename', { id })), 'square-pen'))
@@ -112,6 +117,7 @@ export default class SectionTabs {
   }
 
   constructor() {
+    this.titles = new AgentTitles();
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
@@ -176,7 +182,14 @@ export default class SectionTabs {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
-  render(config, ps, overlay) {
+  render(cx) {
+    this.titles.refresh(agents(), Date.now(), cx);
+    const ps = linkedPanes().map(p => this.titles.apply(p));
+    const c = config(), overlay = props().overlay;
+    return this.strip(c, ps, overlay);
+  }
+
+  strip(config, ps, overlay) {
     const t = theme(), all = spaces(), space = all.find(p => p.active);
     const request = !overlay && shared(stripKey + '.launch');
     if (request) {
@@ -233,7 +246,7 @@ export default class SectionTabs {
             .when(tab.status === 'working', el => el.child(svg('mods/workspace-chrome/spinner.svg').size(12).flex_none().text_color(t.working).spin(900)))
             .when(tab.status === 'blocked' || tab.status === 'done', el => el.child(div().size(6).flex_none().rounded(3).bg(t[tab.status])))));
       const activate = preview => {
-        if (preview) run('codexy-projects.preview-' + tab.id);
+        if (preview) run(MOD + '.preview-' + tab.id);
         else SectionTabs.select(tab.id);
       };
       if (overlay) return row.on_click(e => { closeOverlay(overlay); activate(e?.modifiers?.alt); });
@@ -295,8 +308,8 @@ export default class SectionTabs {
         })
         .children(shown.map(item)))
       .when(shown.length > 1 || hidden.length > 0, el => el.child(button('tab-list', svg('mods/workspace-chrome/chevron-down.svg').size(14), () =>
-        openOverlay({ mod: 'codexy-projects', kind: 'popup', width: 336, props: { mode: 'tab-list' } })).tooltip('Open and hidden tabs')))
-      .child(button("tab-new", "+", () => openOverlay({ mod: 'codexy-projects', kind: 'popup', width: 250,
+        openOverlay({ mod: MOD, kind: 'popup', width: 336, props: { mode: 'tab-list' } })).tooltip('Open and hidden tabs')))
+      .child(button("tab-new", "+", () => openOverlay({ mod: MOD, kind: 'popup', width: 250,
         props: { mode: 'new-session', project: space?.id, strip: true } })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
@@ -304,4 +317,15 @@ export default class SectionTabs {
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
   }
+}
+
+export function focus(a, cx) {
+  SectionTabs.open(a.tab ?? panes().find(p => p.pane === a.pane)?.tab);
+  leaveHome();
+  run('pane.focus', { pane: a.pane });
+  cx.notify();
+}
+export function peek(address) {
+  leaveHome();
+  run('terminal.peek', { terminal: address });
 }

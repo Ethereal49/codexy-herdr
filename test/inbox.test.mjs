@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const reader = fileURLToPath(new URL('../mods/codexy-projects/inbox.py', import.meta.url));
+const reader = fileURLToPath(new URL('../mods/codexy-projects/desk/inbox.py', import.meta.url));
 const check = code => JSON.parse(execFileSync('python3', ['-I', '-c', `
 import sys,json,runpy
 m=runpy.run_path(sys.argv[1])

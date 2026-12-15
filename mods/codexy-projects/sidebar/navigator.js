@@ -1,33 +1,22 @@
 // Adapted from Herdr app v0.1.12 (defaults/mods/spaces/main.js); modified for Codexy Herdr.
+import { div, svg } from 'gpui-kit';
+import { v_flex, h_flex } from 'gpui-base';
+import {
+  spaces, machines, panes, exec, hc, theme, run,
+  shared, setShared, openOverlay, layout, window, watchFolder,
+} from 'herdr';
+import { projectFolder, initials } from '../model.mjs';
+import { sidebarWidth } from '../desk/pages.js';
+
 // Workspace spaces: stable colored avatars, worktrees under their checkout,
 // grouped by machine when more than one is known. After a space's name, the repo
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
 
-import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 
-function find(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) {
-    const found = find(child, id);
-    if (found) return found;
-  }
-  return null;
-}
-
-// The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
-const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
-
-// Where a space is now: its first terminal's live folder, else where it was made.
-// `ps`: panes(), read once by the caller (each read copies every pane).
-function place(s, ps) {
-  const tabs = new Set((s.tabs ?? []).map((c) => c.id));
-  return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
-}
+const narrow = () => sidebarWidth(layout()) < 160;
 const rowHeight = ({ tree }) => (tree ? 28 : 30);
-const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
+const where = (s, ps) => JSON.stringify([s.machine ?? null, projectFolder(s, ps)]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
@@ -46,7 +35,7 @@ export function tone(t, status) {
   return t[status] ?? t.unknown;
 }
 
-export default class Spaces extends View {
+export default class Navigator {
   init(_props, cx) {
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
@@ -295,7 +284,7 @@ export default class Spaces extends View {
       const head = h_flex().id(`machine-${m ?? "local"}`).h(26).flex_none().px(collapsed ? 2 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
         .cursor_pointer().hover(s => s.bg(t.hover))
         .on_click((_e, cx) => {
-          folded ? this.folded.delete(m) : this.folded.add(m);
+          if (folded) this.folded.delete(m); else this.folded.add(m);
           localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
           cx.notify();
         })
@@ -392,7 +381,7 @@ export default class Spaces extends View {
           .gap(9)
           .items_center()
           .when(Boolean(tree), el => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim)))
-          .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child([...w.name][0]?.toUpperCase() ?? "?")))
+          .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child(initials(w.name))))
           .child(div().flex_shrink(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),
       );
@@ -431,6 +420,12 @@ export default class Spaces extends View {
   }
 
   render() {
+    const all = spaces(), remote = new Set(all.map(s => s.machine).filter(Boolean)).size;
+    const height = Math.min(440, 45 + all.length * 30 + (remote ? (remote + 1) * 26 : 0));
+    return v_flex().h(height).w_full().child(this.machineList());
+  }
+
+  machineList() {
     const t = theme();
     const collapsed = narrow();
     this.syncColors();

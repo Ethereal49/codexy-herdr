@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const script = fileURLToPath(new URL('../mods/codexy-projects/tool_feed.py', import.meta.url));
+const script = fileURLToPath(new URL('../mods/codexy-projects/desk/tool_feed.py', import.meta.url));
 const sid = 'ab111111-2222-3333-4444-555555555555';
 const timestamp = '2026-12-12T18:45:23.122Z';
 const at = Date.parse(timestamp);

@@ -1,7 +1,9 @@
 import { div } from 'gpui-kit';
-import { h_flex, v_flex, ScrollHandle, InputState, Input, TextView } from 'gpui-base';
-import { appHome, exec, notify, run, settings, theme } from 'herdr';
-import { deskPage, leaveHome } from './home.js';
+import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from 'gpui-base';
+import { exec, appHome, theme, run, notify, settings } from 'herdr';
+import { MOD } from '../profile.mjs';
+import { icon } from '../widgets.js';
+import { deskPage, leaveHome } from './pages.js';
 
 const green = '#33bb81';
 const categories = {
@@ -34,7 +36,7 @@ function button(id, title, fn, on=false) {
     .cursor_pointer().on_click(fn).child(title);
 }
 async function github(...args) {
-  const result = await exec('python3',['-I',appHome()+'/mods/codexy-projects/inbox.py',...args],{timeout:120000});
+  const result = await exec('python3',['-I',`${appHome()}/mods/${MOD}/desk/inbox.py`,...args],{timeout:120000});
   if (result.code !== 0) throw new Error('GitHub reader failed. Check Python 3 and gh.');
   const data = JSON.parse(result.stdout);
   if (data.error) throw new Error(data.error);
@@ -42,9 +44,9 @@ async function github(...args) {
 }
 
 export default class Inbox {
-  constructor(links, handle) {
+  init({ links }, cx) {
     this.links = links ?? {};
-    this.handle = handle;
+    this.handle = cx.focus_handle();
     this.group = 'All open';
     this.filter = 'All';
     this.limit = 50;
@@ -144,7 +146,8 @@ export default class Inbox {
         pr.session = this.links[pr.url];
         const summary = this.data?.rows.find(r=>r.id===pr.id);
         if (summary) {
-          const {body, messages, checks, reviewers, labels, ...fields} = pr;
+          const fields = { ...pr };
+          for (const key of ['body', 'messages', 'checks', 'reviewers', 'labels']) delete fields[key];
           Object.assign(summary,fields,{checked:true});
         }
       } catch(e) { view.error = e.message; }
@@ -229,7 +232,7 @@ export default class Inbox {
       .when(compact,el=>el.child(this.navigation(icon,true).mb(8)))
       .child(label(stamp,this.error?t.blocked:t.muted).tooltip(stamp)).child(tabs).child(list);
   }
-  render(cx, icon) {
+  render(cx) {
     const active = deskPage()==='pr-inbox';
     if (active && !this.visible) cx.timer.after(0,cx=>{
       if (deskPage() !== 'pr-inbox') return;
@@ -262,7 +265,7 @@ export default class Inbox {
       button('pr-'+tab,tab,(_e,cx)=>this.changeTab(tab,cx),view.tab===tab)
         .when(tab==='Changes',el=>el.child(label('+'+r.additions,green)).child(label('−'+r.deletions,t.blocked))))))
       .child(div().flex_1())
-      .when(r.session,el=>el.child(button('thread-'+r.repo+'#'+r.number,'Open session',()=>run('codexy-projects.pr-thread-'+r.session))))
+      .when(r.session,el=>el.child(button('thread-'+r.repo+'#'+r.number,'Open session',()=>run(MOD + '.pr-thread-'+r.session))))
       .child(button('copy-pr','Copy link',(_e,cx)=>{cx.write_to_clipboard(r.url);notify({title:'PR link copied'});}))
       .child(button('pr-reload','Refresh',(_e,cx)=>this.open(r.url,cx)))
       .child(button('pr-github','GitHub ↗',(_e,cx)=>cx.open_url(r.url),true));
@@ -329,7 +332,7 @@ export default class Inbox {
     for (const [i,f] of diff.files.entries()) {
       const shown = view.expanded.has(i);
       body.child(row().id('file-'+i).flex_none().gap(9).h(38).px(10).rounded(7).cursor_pointer()
-        .hover(el=>el.bg(t.hover)).on_click((_e,cx)=>{shown?view.expanded.delete(i):view.expanded.add(i);cx.notify();})
+        .hover(el=>el.bg(t.hover)).on_click((_e,cx)=>{if (shown) view.expanded.delete(i); else view.expanded.add(i); cx.notify();})
         .child(icon(shown?'chevron-down':'chevron-right',14).text_color(t.muted))
         .child(label((f.before?f.before+' → ':'')+f.name,t.foreground,13).flex_1().tooltip(f.name))
         .child(label(f.status)).child(label('+'+f.additions,green)).child(label('−'+f.deletions,t.blocked)));
