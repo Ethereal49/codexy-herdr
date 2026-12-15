@@ -6,6 +6,7 @@ import { notify, panes, theme } from 'herdr';
 import { InputState, TextareaState, v_flex } from 'gpui-base';
 import { change, codexOp, load, scan as readScan, update } from '../store.js';
 import { liveCodex } from '../live.js';
+import { resumeWarning } from '../delivery.js';
 import { renderEdit, renderForm } from './forms.js';
 import { renderList } from './list.js';
 
@@ -197,14 +198,15 @@ export default class Panel {
   }
 
   async runCodex(r) {
+    const { via, warning, stderr } = await codexOp('run', r.id, r.codex.sha);
     const held = heldBy(r.codex, liveCodex());
-    const { via, warning } = await codexOp('run', r.id, r.codex.sha);
+    const reason = !held && resumeWarning(stderr);
     notify({
       title: `Run now: ${r.name}`,
       body: warning ?? (via === 'app' ? 'The Codex app starts it in about 30 seconds.'
-        : held ? `Sent to the terminal showing this thread, ${held.address}.`
-        : 'Queued. It starts once the thread is free.'),
-      level: warning ? 'warning' : 'info',
+        : held ? `Queued for the terminal showing this thread, ${held.address}.`
+        : `Queued. ${reason ?? 'Open the session to check delivery.'}`),
+      level: warning || reason ? 'warning' : 'info',
     });
   }
 

@@ -205,6 +205,8 @@ def queue(task, data, now):
         change_runs("update automations set last_run_at = ? where id = ?", (now, task))
     except sqlite3.Error as e:
         return {"via": "queue", "warning": f"Queued, but the run time was not recorded: {e}"}
+    if sent.stderr.strip():
+        return {"via": "queue", "stderr": sent.stderr.strip()[:300]}
     return {"via": "queue"}
 
 

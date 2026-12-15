@@ -168,6 +168,14 @@ test('run now reaches the thread at once through codex queue, with the app\'s ow
   assert.equal(sql(f.home, "select next_run_at, next_run_nominal_at from automations where id='t1'"), before, 'the next scheduled run stays as it was');
 });
 
+test('the panel receives the CLI warning when a queued thread could not resume', t => {
+  const f = fixture(t);
+  const stderr = 'Warning: message was queued, but could not resume thread ' + THREAD;
+  writeFileSync(join(f.home, 'bin', 'codex'), `#!/bin/sh\necho '${stderr}' >&2\n`);
+  assert.deepEqual(f.ops('run', 't1').ok, { via: 'queue', stderr });
+  assert.ok(Number(sql(f.home, "select last_run_at from automations where id='t1'")) > 500);
+});
+
 test('run now on a paused task: it runs, and stays paused with no time left to fire on resume', t => {
   const f = fixture(t, { file: toml({ status: 'PAUSED' }) });
   sql(f.home, "update automations set status='PAUSED', next_run_at=null, next_run_nominal_at=null where id='t1'");

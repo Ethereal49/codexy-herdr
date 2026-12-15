@@ -27,7 +27,7 @@ export function renderEdit(view) {
       .child(div().flex_1().min_w(0).truncate().text_size(14.5).font_semibold().child(takeover ? 'Run in Herdr' : `Edit: ${row.name}`)))
     .child(v_flex().id('schedules-edit').flex_1().min_h(0).px(16).pb(12).overflow_y_scrollbar()
       .when(takeover, el => el.child(div().pt(12).text_size(11.5).text_color(t.muted)
-        .child('Herdr sends this into the same thread on its own clock, and the Codex app’s copy is paused so it can’t run twice. It only runs while Herdr is open, and won’t stop after 7 days. Back to Codex undoes view.')))
+        .child('Herdr pauses the Codex App schedule and uses the same thread. Keep this layout open. This task has no seven-day limit. Choose Back to Codex to restore the original schedule.')))
       .child(label(t, 'Name'))
       .child(field(t, view.editName))
       .child(label(t, 'When'))

@@ -138,7 +138,16 @@ test('the Codex row offers what the app offers, and each acts on that task', asy
   assert.match(w.notes.at(-1).body, /Queued/);
 });
 
-test('a thread open in a Herdr terminal: the row says why the app can\'t run it, and Run now reaches that terminal', async () => {
+test('Run now distinguishes a queued message from a resumed session', async () => {
+  const { w, h } = await codexPanel(auto());
+  const stderr = 'Warning: message was queued, but could not resume thread ' + THREAD;
+  w.opResult.stdout = JSON.stringify({ via: 'queue', stderr });
+  await click(h, 'run-watch');
+  assert.equal(w.notes.at(-1).level, 'warning');
+  assert.match(w.notes.at(-1).body, /queued.*could not resume/i);
+});
+
+test('a thread open in a Herdr terminal: the row says why the app can\'t run it, and Run now queues to that terminal', async () => {
   const w = world({ overlay: 1, list: [{ address: 't9', app: 'codex', status: 'idle', title: 'Fix | r' }], scan: { apps: { codex: true }, codex: [auto()], claudeApp: [], claudeSessions: [], errors: [] } });
   const h = w.make();
   await h.settle();

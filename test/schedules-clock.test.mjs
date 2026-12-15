@@ -20,14 +20,43 @@ test('the clock delivers a due task once, into its thread, as a heartbeat', asyn
   assert.equal(w.notes.length, 0, 'a live session needs no toast');
 });
 
-test('a closed terminal still runs, and offers to reopen the session', async () => {
+test('a live client can consume a queued message without a daemon', async () => {
+  const w = world({
+    list: [{ address: 't9', app: 'codex', status: 'idle', title: 'Fix | r' }],
+    codexResult: { code: 0, stdout: 'Queued message', stderr: 'Warning: message was queued, but could not resume thread ' + THREAD },
+  });
+  w.seed([dueTask()]);
+  await w.make().settle();
+  const [run] = w.tasks()[0].runs;
+  assert.equal(run.result, 'queued');
+  assert.equal(run.detail, undefined);
+  assert.deepEqual(w.notes, []);
+});
+
+test('a closed terminal gets a queue receipt and an action to open the same thread', async () => {
   const w = world();
   w.seed([dueTask({ cwd: '/repo' })]);
   await w.make().settle();
   const [note] = w.notes;
-  assert.match(note.title, /background/);
+  assert.match(note.title, /queued/i);
   assert.deepEqual(note.action.args.argv, ['codex', 'resume', THREAD]);
   assert.equal(note.action.args.folder, '/repo');
+});
+
+test('a successful queue with a failed resume is not a background run or a reason to resend', async () => {
+  const stderr = 'Warning: message was queued, but could not resume thread ' + THREAD;
+  const w = world({ codexResult: { code: 0, stdout: 'Queued message', stderr } });
+  w.seed([dueTask()]);
+  const h = w.make();
+  await h.settle();
+  await h.view.tick();
+  const [run] = w.tasks()[0].runs;
+  assert.equal(run.result, 'queued');
+  assert.match(run.detail, /could not resume/i);
+  assert.equal(w.notes[0].level, 'warning');
+  assert.equal(w.notes[0].body, run.detail);
+  assert.deepEqual(w.notes[0].action.args.argv, ['codex', 'resume', THREAD]);
+  assert.equal(w.execs.filter(e => e[0] === 'codex').length, 1);
 });
 
 test('a busy agent holds the task, and says why, without sending', async () => {
