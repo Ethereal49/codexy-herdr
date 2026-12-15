@@ -362,3 +362,16 @@ test('rows: what a Codex automation shows in each of its states', () => {
   assert.match(broken.note, /can’t read/);
   assert.match(row(automation({ hosted: true })).note, /account/);
 });
+
+test('the five minute floor applies to a full day, not only the next twelve turns', () => {
+  const now = at(2026,11,3,8,59);
+  assert.match(m.scheduleError('0,5,10,15,20,25,30,35,40,45,50,55,59 9,10 * * *',now), /5 minutes/);
+  assert.match(m.scheduleError('0,58 0,2,4,6,8,10,12,14,16,18,20,23 * * *',now), /5 minutes/);
+  assert.equal(m.scheduleError('0,58 0,23 * * 1',now), null);
+});
+
+test('a leap day clock always advances to another leap day', () => {
+  const feb = '0 0 29 2 *';
+  assert.equal(m.nextRun(feb,at(2028,2,29)),at(2032,2,29));
+  assert.equal(m.nextRun(feb,at(2096,2,29)),at(2104,2,29));
+});

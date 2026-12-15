@@ -31,6 +31,7 @@ function world({ overlay = undefined, list = [], scan = {}, index = {}, codexRes
       if (args[2] === 'all') return { code: 0, stdout: JSON.stringify(w.scan), stderr: '' };
       if (args[2] === 'threads') return { code: 0, stdout: JSON.stringify(w.index), stderr: '' };
       if (args[2] === 'thread') return { code: 0, stdout: JSON.stringify({ name: w.threadNames?.[args[3]] ?? null }), stderr: '' };
+      if (args[2] === 'pending' && w.queueError) return { code: 1, stderr: 'queue is busy' };
       if (args[2] === 'pending') return { code: 0, stdout: JSON.stringify({ pending: w.pending }), stderr: '' };
     }
     if (cmd === 'ls') {
@@ -47,9 +48,11 @@ function world({ overlay = undefined, list = [], scan = {}, index = {}, codexRes
   w.env = {
     View: class {}, div: () => element('div'), svg: p => element(p), image: p => element(p), v_flex: () => element('column'), h_flex: () => element('row'),
     InputState: { new: o => state(o?.value) }, TextareaState: { new: o => state(o?.value) }, Input: { new: () => element('input') }, Textarea: { new: () => element('textarea') },
+    checking: () => !!w.checking, terminals: () => w.terms ?? [],
     agents: () => w.list, panes: () => w.list.map(a => ({ terminal: a.address, cwd: '/repo' })), exec: w.exec,
     readTextFile: async p => w.files.get(p) ?? null,
     writeTextFile: async (p, text, expected) => {
+      w.beforeWrite?.();
       if ((w.files.get(p) ?? null) !== expected) throw new Error('stale');
       w.writes++;
       w.files.set(p, text);
@@ -543,4 +546,87 @@ test('a Herdr task can be edited in place', async () => {
   await click(h, 'edit-save');
   assert.equal(w.tasks()[0].prompt, 'updated');
   assert.equal(w.tasks()[0].schedule, '2h');
+});
+
+test('checking an installed mod must not start the scheduler', async () => {
+  const w = world();
+  w.checking = true;
+  w.seed([dueTask()]);
+  await w.make().settle();
+  assert.deepEqual(w.execs, []);
+  assert.equal(w.writes, 0);
+});
+
+for (const winner of ['another clock', 'pause', 'delete']) {
+  test(`a failed claim never sends after losing to ${winner}`, async () => {
+    const w = world();
+    const due = dueTask();
+    const updated = winner === 'delete' ? [] : [winner === 'pause' ? model.pause(due) : model.claim(due, Date.now(), 'winner')];
+    w.seed([due]);
+    w.beforeWrite = () => {
+      w.beforeWrite = null;
+      w.seed(updated);
+    };
+    await w.make().settle();
+    assert.equal(w.execs.filter(e => e[0] === 'codex').length, 0);
+    assert.deepEqual(w.tasks(), updated);
+    assert.deepEqual(w.notes, []);
+  });
+}
+
+test('a blocked task cannot skip a newly scheduled turn in a concurrent edit', async () => {
+  const w = world({ list: [{ address:'t9', app:'codex', status:'blocked', title:'Fix | r' }] });
+  const due = dueTask();
+  const edited = model.editTask(due, {schedule:'2h'}, Date.now());
+  w.seed([due]);
+  w.beforeWrite = () => { w.beforeWrite = null; w.seed([edited]); };
+  await w.make().settle();
+  assert.deepEqual(w.tasks(), [edited]);
+  assert.deepEqual(w.notes, []);
+});
+
+test('an unreadable queue defers the task until it can be checked', async () => {
+  const w = world();
+  w.queueError = true;
+  w.seed([dueTask()]);
+  const h = w.make();
+  await h.settle();
+  const [waiting] = w.tasks();
+  assert.match(waiting.deferred, /queue/i);
+  assert.equal(waiting.runs.length, 0);
+  w.queueError = false;
+  await h.view.tick(h.cx);
+  assert.equal(w.tasks()[0].runs[0].result,'queued');
+});
+
+test('a send timeout is not announced as a successful background run', async () => {
+  const w = world({codexResult:new Error('timed out')});
+  w.seed([dueTask()]);
+  await w.make().settle();
+  assert.equal(w.tasks()[0].runs[0].result,'unknown');
+  assert.equal(w.notes[0].level,'warning');
+  assert.doesNotMatch(w.notes[0].title,/background/i);
+});
+
+test('skill-created tasks cannot impersonate an imported automation and bypass expiration', async () => {
+  const w = world();
+  w.files.set('/app/codexy-schedules/inbox/req.json', JSON.stringify({
+    thread:THREAD, from:{id:'watch'}, prompt:'go', schedule:'2h',
+  }));
+  await w.make().settle();
+  const [t] = w.tasks();
+  assert.equal(t.from, undefined);
+  assert.equal(t.expiresAt - t.createdAt, 7 * 86400000);
+});
+
+test('a rejected task write leaves the new form and message intact', async () => {
+  const {w,h} = await panel({list:[{address:'t9',app:'codex',title:'Fix | r'}],index:{Fix:[{id:THREAD}]}});
+  await click(h, 'new');
+  h.view.message.set_value('keep this draft');
+  w.beforeWrite = () => { throw new Error('disk full'); };
+  await click(h, 'create');
+  assert.equal(h.view.view,'new');
+  assert.equal(h.view.message.value(),'keep this draft');
+  assert.match(h.view.formError,/disk full/);
+  assert.deepEqual(w.tasks(),[]);
 });
