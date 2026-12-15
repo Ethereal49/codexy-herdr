@@ -1,10 +1,45 @@
-# Publish Codexy Herdr
+# Update Codexy Herdr
 
-Publish the whole layout from this repository. Keep the Projects tree, automatic recovery, Schedules panel, clock and companion skill in the same release.
+Release the four mods, layout, shortcuts and optional Codex skill from one revision of [codexy-herdr](https://github.com/Ethereal49/codexy-herdr). Keep the `herdr-layout` topic.
 
-1. Run `node --test test/*.test.mjs`. In a clean Herdr Desktop profile, run the README install commands. Verify that `main` still works and that `codexy-herdr` can open Import and Schedules.
-2. Use a disposable Codex thread to confirm that opening a history row resumes that thread and a scheduled run reaches it once. With a disposable Codex App task, confirm **Run in Herdr → Back to Codex** returns the task to its original scheduler. Do not test writes against an existing task.
-3. Review the tracked file list and `preview.png` for personal data. Create a public GitHub repository named `codexy-herdr`, push the reviewed commit, and add the `herdr-layout` topic.
-4. Open the project in the [Herdr Gallery](https://herdr.dev/layouts) after indexing. Check the screenshot and instructions, then try the Gallery installation in a fresh Herdr home. Keep the installer in the README: it also adds the Codex skill, which is outside the Gallery layout payload.
+## Test the candidate
 
-The local smoke test uses demo data and a stand-in for Codex. It verifies Herdr integration and the exact thread and command arguments. Use step 2 to check a live Codex App build before claiming compatibility with that build.
+Use Node.js 22.15+, Python 3.9+ and the SQLite CLI. From the repository root:
+
+```sh
+node --test test/*.test.mjs
+git diff --check origin/main
+git ls-files
+```
+
+Review the commits to publish, including the screenshot. Use fictional titles and directories. Check both Projects and recovery for normal CLI permissions.
+
+## Install in an isolated desktop
+
+Use a disposable user profile. Set separate `HOME`, `HERDR_APP_HOME`, `HC_SESSION`, `XDG_STATE_HOME`, `CODEX_HOME` and `CLAUDE_CONFIG_DIR` values. Keep the agent stores, CLI executables and core socket separate from your daily workspace. Confirm the core ID before testing. Even `herdr-app check` can run commands.
+
+1. Open Herdr and dismiss Welcome. Save the initial layout and keys. Run `python3 -I install.py` twice. The second install must change nothing.
+2. Check every installed mod:
+
+   ```sh
+   for mod in projects files schedules resume; do
+     herdr-app check "$HERDR_APP_HOME/mods/codexy-$mod" || exit 1
+   done
+   herdr-app do layout.switch --name codexy-herdr
+   herdr-app status
+   ```
+
+3. Verify that Import and Schedules open. Return to `main`. Check the original layout and bindings. Test the [Gallery](https://herdr.dev/layouts) file-copy path in another clean home. Copy whole mod directories and merge the layout key scope. The Gallery does not copy the Codex skill.
+4. In a home with the previous release, run `python3 -I install.py --upgrade`. Check the new files, unrelated bindings and local additions. Use `--rollback` with the printed backup and compare the original files.
+
+## Check behavior
+
+- **Sessions.** Use the [recipe checks](RECIPE.md#done-when) for import, same-title threads, switches, tab visibility, section moves, close and reopen. Restart only the disposable core and window. Check the actual ID, directory and editor contents for each agent.
+- **Workspace.** Check Home, the compact rail, Activity, back/forward, preview and unread markers. Read a sample PR and its patch. Open a text file, a table and a local thumbnail.
+- **Schedules.** Send one skill request to a disposable thread. Inspect the queue and the receiving thread separately. If resume fails, verify the warning without a second send. On a disposable local heartbeat, check **Run in Herdr → Back to Codex** against both TOML and SQLite. Only one clock can own the task at a time.
+
+Record what used fixtures and what ran against installed software. A fixed local response tests delivery, not a hosted model. A test database does not establish compatibility with a new Codex App build.
+
+## Publish
+
+After the checks pass, push the reviewed revision. Compare the remote branch with the local commit. Install from a fresh public checkout. Check the Gallery entry separately: its index and preview can lag behind GitHub.
