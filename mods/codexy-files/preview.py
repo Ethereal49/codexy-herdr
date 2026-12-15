@@ -12,6 +12,7 @@ from pathlib import Path
 
 def table(path):
     cap = 512 * 1024
+    csv.field_size_limit(cap)
     with path.open('rb') as file:
         data = file.read(cap + 1)
     limited = len(data) > cap
