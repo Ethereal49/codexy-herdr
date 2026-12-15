@@ -11,12 +11,13 @@ export function terminalKind(k) {
     ?? (['node','nodejs','bun','env'].includes(exe) ? agentKind(script) : null);
 }
 
-function requestedId(k, kind, sessions) {
+export function requestedId(k, kind, sessions = []) {
   const argv = k.foreground?.argv ?? k.argv ?? [];
   const flag = kind === 'claude' && argv.includes('attach') ? 'attach' : resumeFlag[kind];
   const at = argv.indexOf(flag);
   if (at < 0) return null;
   const arg = argv[at + 1];
+  if (kind === 'pi' && arg?.endsWith('.jsonl')) return arg.match(/_([a-f0-9-]{36})\.jsonl$/)?.[1];
   if (flag === 'attach' && /^[0-9a-f]{8,}$/.test(arg)) {
     const matches = sessions.filter(s => s.kind === kind && s.id.startsWith(arg));
     if (matches.length === 1) return matches[0].id;

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const script = fileURLToPath(new URL('../mods/codexy-projects/desk/tool_feed.py', import.meta.url));
+const script = fileURLToPath(new URL('../mods/codexy-projects/importer.py', import.meta.url));
 const sid = 'ab111111-2222-3333-4444-555555555555';
 const timestamp = '2026-12-12T18:45:23.122Z';
 const at = Date.parse(timestamp);
@@ -22,7 +22,7 @@ function fixture(t) {
     return path;
   };
   const read = jobs => {
-    const raw = execFileSync('python3',['-I',script,JSON.stringify(jobs)],{env,encoding:'utf8'});
+    const raw = execFileSync('python3',['-I',script,'tools',JSON.stringify(jobs)],{env,encoding:'utf8'});
     assert.doesNotMatch(raw,/sensitive|private|jsonl|tool_input/i);
     return JSON.parse(raw);
   };

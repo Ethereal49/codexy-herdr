@@ -3,11 +3,11 @@ import { v_flex, h_flex, InputState, Input, ScrollHandle } from 'gpui-base';
 import { agents, terminals, exec, appHome, theme, run, shared, settings } from 'herdr';
 import { MOD, KEY, SCHEDULES } from '../profile.mjs';
 import { sessionName, agentName, RANK } from '../model.mjs';
-import { resumeFlag, agentKind } from '../sessions/identity.mjs';
+import { requestedId, agentKind } from '../sessions/identity.mjs';
 import { config } from '../preferences.js';
 import { icon, programIcon, toolButton } from '../widgets.js';
 import { newSession, openPreview } from '../dialogs/open.js';
-import { terminalDetail } from '../sessions/local.js';
+import { bindingsKey, terminalDetail } from '../sessions/local.js';
 import { KIND, linkedPanes, AgentTitles } from '../sessions/titles.js';
 import { onHome, openInbox, leaveHome } from './pages.js';
 import { pulseKey } from './pulse.js';
@@ -92,19 +92,13 @@ export default class Home {
         const jobs = {};
         await Promise.all(due.map(async a => {
           const job = jobs[a.address] = { kind:a.kind, stamp:a.old?.stamp };
-          if (!a.refresh) { job.sid = a.old.sid; return; }
+          if (a.sid || !a.refresh) { job.sid = a.sid ?? a.old.sid; return; }
           const d = await terminalDetail(a.address).catch(() => null);
           if (!d || d.created_ms !== a.created) return;
-          const fg = d.foreground ?? d, argv = fg.argv ?? [];
-          const flag = resumeFlag[a.kind];
-          const at = argv.indexOf(flag);
-          const args = at < 0 ? [] : argv.slice(at+1);
-          const id = args.find(s => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(s))
-            ?? (a.kind === 'pi' && args[0]?.match(/_([a-f0-9-]{36})\.jsonl$/)?.[1]);
-          job.sid = a.sid || id || (a.kind === 'codex' && d.labels?.['codex.thread']) || undefined;
-          job.pid = fg.pid;
+          job.sid = requestedId(d, a.kind) || (a.kind === 'codex' && d.labels?.['codex.thread']) || undefined;
+          job.pid = d.foreground?.pid ?? d.pid;
         }));
-        const r = await exec('python3', ['-I', `${appHome()}/mods/${MOD}/desk/tool_feed.py`, JSON.stringify(jobs)], { timeout:5000 });
+        const r = await exec('python3', ['-I', `${appHome()}/mods/${MOD}/importer.py`, 'tools', JSON.stringify(jobs)], { timeout:5000 });
         if (r.code !== 0) throw new Error('Tool feed unavailable');
         const result = JSON.parse(r.stdout);
         for (const a of due) {
@@ -136,6 +130,7 @@ export default class Home {
     }
     this.wasHome = active;
     const history = shared(pulseKey) ?? {}, sessions = shared(KEY + '.sessions') ?? {};
+    const bindings = shared(bindingsKey) ?? {};
     const panes = new Map(ps.map(p => [p.terminal, p]));
     const live = new Map(listAgents.map(a => [a.address, a])), liveTerminals = new Map(terms.filter(k => k.state === 'live').map(k => [k.address, k]));
     this.toolSources = [];
@@ -149,11 +144,14 @@ export default class Home {
       const report = typeof k?.report?.msg === 'string' ? k.report.msg.trim().split('\n')[0] : '';
       const provider = agentKind(a?.app ?? program?.key) ?? kind;
       let events = [];
-      if (k && provider && !address.includes('/')) {
+      const link = bindings[address];
+      const checked = link && k && link.kind === provider && link.pid === k.pid && link.created_ms === created;
+      const sid = checked ? link.sid : sessions[address];
+      if (k && provider && !address.includes('/') && (!checked || sid)) {
         const status = points.at(-1).status, working = status === 'working';
-        const source = [created, provider, sessions[address] ?? k.labels?.['codex.thread']].join(':');
+        const source = [created, provider, sid ?? k.labels?.['codex.thread']].join(':');
         const key = [source, k.turn, status].join(':');
-        this.toolSources.push({ address, created, source, key, kind:provider, working, sid:sessions[address] });
+        this.toolSources.push({ address, created, source, key, kind:provider, working, sid });
         const cached = this.toolCache.get(address);
         // Herdr advances the turn on completion. Keep its last call visible until the final read returns.
         if (cached?.source === source && (!working || cached.key === key)) {
@@ -163,7 +161,7 @@ export default class Home {
       const name = program?.key === 'antigravity' ? 'AGY' : program?.name ?? a?.app ?? 'Agent';
       const project = [section, space?.name ?? a?.space_name].filter(Boolean).join(' / ');
       const info = [name, project].filter(Boolean).join('  ·  ');
-      const past = kind && sessions[address] && !address.includes('/') ? {kind, id:sessions[address]} : undefined;
+      const past = kind && sid && !address.includes('/') ? {kind, id:sid} : undefined;
       return [{ address, title, program, info, past, report, events, worked, points, ...points.at(-1),
         pane:pane.pane, tab:pane.tab }];
     });

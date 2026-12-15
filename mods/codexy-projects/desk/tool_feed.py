@@ -1,22 +1,18 @@
 """Home's read-only, bounded view of tool calls. Only names, categories and times leave here."""
 import datetime
-import glob
 import json
 import os
 import re
 import sqlite3
 import subprocess
-import sys
-from contextlib import closing
 from pathlib import Path
-from urllib.parse import quote
 
-HOME = Path.home()
-CODEX = Path(os.getenv('CODEX_HOME') or HOME / '.codex')
-CLAUDE = Path(os.getenv('CLAUDE_CONFIG_DIR') or HOME / '.claude')
-AGY = HOME / '.gemini/antigravity-cli'
-PI = Path(os.getenv('PI_CODING_AGENT_DIR') or HOME / '.pi/agent')
-UUID = re.compile(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}')
+from stores import UUID
+from stores.agy import AGY, agy_sessions
+from stores.claude import CLAUDE, transcript
+from stores.codex import codex_owners, rollout
+from stores.pi import PI
+
 KINDS = {
     'Read': 'read read_file view_file view_image read_many_files',
     'Edit': 'edit multiedit edit_file apply_patch replace_file_content multi_replace_file_content',
@@ -41,25 +37,6 @@ CARDS = {name: card for card, names in KINDS.items() for name in names.split()}
 PARSED = {'read': 'Read', 'search': 'Grep', 'list_files': 'LS'}
 
 
-def opened(pid, kind):
-    """A daemon may hold several conversations. Never choose by cwd or recency."""
-    result = subprocess.run(['lsof', '-nP', '-p', str(pid), '-Fn'], capture_output=True, timeout=2)
-    for line in result.stdout.splitlines():
-        if not line.startswith(b'n'):
-            continue
-        p = Path(os.fsdecode(line[1:]))
-        if kind == 'agy' and p.parent == AGY / 'presence' and p.suffix == '.lock':
-            yield p.stem
-        elif kind == 'codex' and p.is_relative_to(CODEX / 'sessions') and p.match('rollout-*.jsonl'):
-            # The filename can contain a session id different from the thread id.
-            with p.open('rb') as f:
-                head = json.loads(f.readline(1024 * 1024)).get('payload') or {}
-            if head.get('source') == 'cli' and head.get('thread_source') in (None, 'user'):
-                yield head.get('id')
-        elif kind == 'pi' and p.is_relative_to(PI / 'sessions') and p.suffix == '.jsonl':
-            yield p.stem[-36:]
-
-
 def identify(job):
     if job.get('sid'):
         return job['sid']
@@ -67,30 +44,38 @@ def identify(job):
     if not isinstance(pid, int) or pid <= 1:
         return
     if kind == 'claude':
-        with (CLAUDE / 'sessions' / (str(pid) + '.json')).open() as f:
+        with (Path(CLAUDE) / 'sessions' / (str(pid) + '.json')).open() as f:
             entry = json.load(f)
         if entry.get('pid') == pid:
             return entry.get('sessionId')
-    else:
-        ids = set(opened(pid, kind))
+    elif kind == 'agy':
+        return agy_sessions([str(pid)]).get(str(pid))
+    elif kind in ('codex', 'pi'):
+        result = subprocess.run(['lsof', '-nP', '-p', str(pid), '-Fpn'], capture_output=True, text=True, timeout=2)
+        if kind == 'codex':
+            ids = {sid for sid, owner in codex_owners(result.stdout) if owner == pid}
+        else:
+            paths = (Path(line[1:]) for line in result.stdout.splitlines() if line.startswith('n/'))
+            ids = {p.stem[-36:] for p in paths if p.is_relative_to(PI) and p.suffix == '.jsonl'}
         if len(ids) == 1:
             return ids.pop()
 
 
 def source(kind, sid):
     if kind == 'codex':
-        uri = 'file:' + quote(str(CODEX / 'state_5.sqlite')) + '?mode=ro'
-        with closing(sqlite3.connect(uri, uri=True, timeout=.2)) as db:
-            row = db.execute('select rollout_path from threads where id=?', (sid,)).fetchone()
-        if row and row[0] and row[0].endswith('.jsonl'):
-            return Path(row[0])
+        path = rollout(sid)
+        if path and path.endswith('.jsonl'):
+            return Path(path)
     elif kind == 'agy':
-        return AGY / 'brain' / sid / '.system_generated/logs/transcript.jsonl'
-    elif kind in ('claude', 'pi'):
-        root, prefix = (CLAUDE / 'projects', '') if kind == 'claude' else (PI / 'sessions', '*')
-        files = {Path(p).resolve() for p in glob.iglob(glob.escape(str(root)) + '/*/' + prefix + sid + '.jsonl')}
-        if len(files) == 1:
-            return files.pop()
+        return Path(AGY) / 'brain' / sid / '.system_generated/logs/transcript.jsonl'
+    elif kind == 'claude':
+        path = transcript(sid)
+        if path:
+            return Path(path)
+    elif kind == 'pi':
+        paths = {p.resolve() for p in Path(PI).glob('*/*' + sid + '.jsonl')}
+        if len(paths) == 1:
+            return paths.pop()
 
 
 def timestamp(value):
@@ -203,7 +188,7 @@ def calls(kind, lines):
 
 def snapshot(job):
     sid = identify(job)
-    if not isinstance(sid, str) or not UUID.fullmatch(sid):
+    if not isinstance(sid, str) or not re.fullmatch(UUID, sid):
         return {}
     path = source(job['kind'], sid)
     if not path or not path.is_file():
@@ -219,11 +204,11 @@ def snapshot(job):
     return {'sid': sid, 'stamp': stamp, 'events': events}
 
 
-if __name__ == '__main__':
+def read_tools(jobs):
     out = {}
-    for key, job in json.loads(sys.argv[1]).items():
+    for key, job in jobs.items():
         try:
             out[key] = snapshot(job)
         except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError):
             out[key] = {}
-    print(json.dumps(out))
+    return out
