@@ -3,7 +3,7 @@ import { createRequire, registerHooks } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const mods = new URL('../mods/', import.meta.url);
-const platform = new Set(['herdr', 'gpui-kit', 'gpui-base', 'fs/promises']);
+const platform = new Set(['herdr', 'gpui-kit', 'gpui-base']);
 let instance = 0;
 
 // Give each fixture its own module cache. Node links the real relative imports.

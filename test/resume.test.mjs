@@ -28,7 +28,6 @@ function fixture(terms, { core = '0.1.23', pi = '1.10.0', detail = terms } = {})
     throw new Error('Unexpected command: ' + program + ' ' + args);
   };
   const fs = {
-    writeFile: async (_, data) => { stored = data; },
     writeTextFile: async (_, data, expected) => {
       if (stored !== expected) throw new Error('stale');
       stored = data;

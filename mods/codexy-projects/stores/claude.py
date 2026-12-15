@@ -1,4 +1,5 @@
 import glob
+import json
 import os
 import re
 
@@ -7,6 +8,13 @@ from . import HOME, TAIL, UUID, clean, records
 CLAUDE = os.environ.get('CLAUDE_CONFIG_DIR') or os.path.join(HOME, '.claude')
 SCRATCH = ('/tmp/', '/private/', '/var/', os.path.join(HOME, 'Library/Application Support/Claude/scratch-workspaces') + '/')
 AUTOMATED = ('<scheduled-task', '<wake ')  # started by a timer or a mention, not by someone asking
+
+
+def claude_session(pid):
+    with open(os.path.join(CLAUDE, 'sessions', f'{pid}.json'), encoding='utf-8') as f:
+        record = json.load(f)
+    if record.get('pid') == pid:
+        return record.get('sessionId')
 
 
 def transcript(sid):

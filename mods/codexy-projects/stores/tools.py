@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import UUID
 from .agy import AGY, agy_sessions
-from .claude import CLAUDE, transcript
+from .claude import claude_session, transcript
 from .codex import codex_owners, rollout
 from .pi import PI, pi_paths
 
@@ -44,10 +44,7 @@ def identify(job):
     if not isinstance(pid, int) or pid <= 1:
         return
     if kind == 'claude':
-        with (Path(CLAUDE) / 'sessions' / (str(pid) + '.json')).open() as f:
-            entry = json.load(f)
-        if entry.get('pid') == pid:
-            return entry.get('sessionId')
+        return claude_session(pid)
     elif kind == 'agy':
         return agy_sessions([str(pid)]).get(str(pid))
     elif kind in ('codex', 'pi'):

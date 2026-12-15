@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 from stores import HOME, clean, nearest
 from stores.agy import agy_sessions, agy_titles, read_agy
-from stores.claude import CLAUDE, read_claude, transcript_cwd
+from stores.claude import claude_session, read_claude, transcript_cwd
 from stores.codex import read_codex
 from stores.owners import running
 from stores.pi import read_pi
@@ -54,8 +54,8 @@ def build(strict=False):
 
 def resume_candidates(kind, pid, cwd, title):
     if kind == 'claude' and pid.isascii() and pid.isdigit():
-        with open(os.path.join(CLAUDE, 'sessions', pid + '.json'), encoding='utf-8') as f:
-            return [json.load(f).get('sessionId')]
+        sid = claude_session(int(pid))
+        return [sid] if sid else []
     if kind == 'codex' and cwd and ' | ' in title:
         # Older clients may still ask. Never return neighbours from the same folder.
         name = clean(title.rsplit(' | ', 1)[0])
