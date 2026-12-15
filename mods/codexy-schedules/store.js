@@ -7,7 +7,12 @@ export const INBOX = () => `${DIR()}/inbox`;
 
 export async function load() {
   const text = await readTextFile(FILE());
-  return { text, tasks: text === null ? [] : JSON.parse(text).tasks ?? [] };
+  if (text === null) return { text, tasks: [] };
+  const data = JSON.parse(text);
+  if (!Array.isArray(data?.tasks) || (data.version != null && data.version !== 1)) {
+    throw new Error('Unsupported tasks.json format. No schedules were changed.');
+  }
+  return { text, tasks: data.tasks };
 }
 
 // Every change goes through here. writeTextFile refuses a stale snapshot, so the clock and the

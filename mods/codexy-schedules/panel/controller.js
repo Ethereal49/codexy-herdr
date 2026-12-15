@@ -151,7 +151,9 @@ export default class Panel {
           rrule: this.editedRule(when),
           notification_policy: this.quiet ? 'failed_runs_only' : null,
         }));
-      } else await update(row.id, x => editTask(x, { name, prompt, schedule: when }, now));
+      } else if (!await update(row.id, x => editTask(x, { name, prompt, schedule: when }, now))) {
+        throw new Error('This schedule was deleted. Copy your draft before closing.');
+      }
     } catch (e) {
       this.formError = String(e.message ?? e);
       cx.notify();
@@ -184,7 +186,13 @@ export default class Panel {
       if (!stopped) throw new Error('Schedule changed. Reopen the task.');
       await codexOp('resume', r.from.id, r.original.sha);
     }
-    await change(tasks => tasks.filter(x => x.id !== r.id));
+    await change(tasks => {
+      const task = tasks.find(x => x.id === r.id);
+      if (task?.from?.id !== r.from.id || task.status !== 'paused') {
+        throw new Error('Schedule changed. Reopen the task.');
+      }
+      return tasks.filter(x => x !== task);
+    });
     this.open = `codex:${r.from.id}`;
   }
 

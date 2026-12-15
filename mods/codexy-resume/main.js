@@ -70,13 +70,11 @@ export default class AgentResume extends View {
     if (!rec || !t.foreground?.name) return;
     const command = replacementCommand(t, rec);
     if (!command) return this.set(t.address);
-    const ready = await shellState(t);
-    if (ready === null) return;
-    if (!ready) return this.set(t.address);
-
     // Claim the replacement PID before sending. Another layout can see the same shell.
     this.set(t.address, rec.kind === 'pi' ? null : { ...rec, pid:t.pid, created_ms:t.created_ms, fg:undefined });
     await this.save();
+    const ready = await shellState(t).catch(() => null);
+    if (!ready) return this.set(t.address, ready === null ? rec : null);
     const result = await hc(['send', t.address, command]);
     if (result.code !== 0) this.set(t.address);
   }

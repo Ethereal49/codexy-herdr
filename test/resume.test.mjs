@@ -8,7 +8,7 @@ const cwd = "/project/owner's work";
 const cd = "cd -- '/project/owner'\\''s work' && ";
 const shell = (address, pid = 42) => ({ address, state: 'live', keep: true, pid, foreground: { name: 'zsh', pid } });
 
-function fixture(terms, { core = '0.1.23', pi = '1.10.0', detail = terms } = {}) {
+function fixture(terms, { core = '0.1.23', pi = '1.10.0', detail = terms, afterWrite } = {}) {
   const sent = [], locks = {}, lookups = [], bindings = {};
   let stored = null;
   const result = data => ({ code: 0, stdout: JSON.stringify(data) });
@@ -31,6 +31,7 @@ function fixture(terms, { core = '0.1.23', pi = '1.10.0', detail = terms } = {})
     writeTextFile: async (_, data, expected) => {
       if (stored !== expected) throw new Error('stale');
       stored = data;
+      afterWrite?.();
     },
   };
   const { default: Resume } = loadMod('codexy-resume/main.js', {
@@ -344,4 +345,15 @@ test('two layouts observing the same replacement shell submit only one command',
   terms[0] = shell('t1',80);
   await Promise.all([resume.tick(),other.tick()]);
   assert.deepEqual(sent,[['send','t1',cd+'agy --conversation '+one]]);
+});
+
+test('an application that starts while saving the claim receives no shell command',async()=>{
+  const terms = [shell('t1',80)];
+  const {resume,sent} = fixture(terms,{afterWrite(){
+    terms[0].foreground={pid:82,name:'pi'};
+  }});
+  resume.seen.t1={kind:'agy',pid:42,sid:one,cwd};
+  await resume.tick();
+  await resume.tick();
+  assert.deepEqual(sent,[]);
 });

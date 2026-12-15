@@ -354,3 +354,42 @@ test('handback cannot leave two clocks running if the final local write fails', 
   assert(!w.tasks().some(t => t.status === 'active'));
   assert.match(w.notes.at(-1).body,/disk full/);
 });
+
+test('a different task schema cannot be mistaken for an empty queue or downgraded', async () => {
+  for (const input of [{version:1,entries:[dueTask()]},{version:2,tasks:[dueTask()]}]) {
+    const { w,h } = await codexPanel(auto());
+    const path='/app/codexy-schedules/tasks.json';
+    w.files.set(path,JSON.stringify(input));
+    await click(h,'takeover-watch');
+    await click(h,'edit-save');
+    assert.equal(w.files.get(path), JSON.stringify(input));
+    assert.equal(opsCalls(w).length,0);
+    assert.match(h.view.formError,/tasks.json/);
+  }
+});
+
+test('a deleted task cannot swallow an unsaved edit',async()=>{
+  const {w,h}=await panel({seed:[dueTask()]});
+  await click(h,'row-herdr:task1');
+  await click(h,'edit-task1');
+  h.view.editBody.set_value('my local draft');
+  w.seed([]);
+  await click(h,'edit-save');
+  assert.equal(h.view.mode,'edit');
+  assert.match(h.view.formError,/deleted/i);
+  assert.equal(h.view.editBody.value(),'my local draft');
+  assert.deepEqual(w.tasks(),[]);
+});
+
+test('a paused task resumed elsewhere is not silently deleted by an old Back to Codex button', async () => {
+  const {w,h} = await codexPanel(auto({status:'PAUSED'}));
+  const task=takeover(auto(),{name:'Watch',prompt:'p',schedule:'2h'},Date.now(),'c1');
+  w.seed([{...task,status:'paused'}]);
+  await h.view.reload(h.cx);
+  h.view.open='herdr:c1';
+  w.seed([task]);
+  await click(h,'back-c1');
+  assert.equal(w.tasks()[0]?.status,'active');
+  assert.match(w.notes.at(-1).body,/changed/i);
+  assert.equal(opsCalls(w).length,0);
+});
