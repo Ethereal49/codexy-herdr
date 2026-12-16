@@ -75,6 +75,16 @@ test('Close keeps the conversation in its project or selected section', async ()
   assert.equal(presence(byId(section('later'),'history-right')),'Open in Herdr');
   assert.deepEqual(later(),kept,'reopening a saved conversation keeps it before the project');
   assert.equal(draw().filter(n=>n?.attrs?.id==='history-right').length,1);
+  const reopened = byId(draw(),'history-right');
+  const agent = byId(flat(reopened),'ag-t6');
+  agent.attrs.on_hover(true,cx);
+  reopened.attrs.on_hover?.(true,cx);
+  const tools = flat(byId(draw(),'ag-t6'));
+  for (const id of ['pin-t6','visibility-t6','options-t6']) {
+    assert(byId(tools,id)?.attrs.on_click, id+' stays clickable on a reopened row');
+  }
+  agent.attrs.on_hover(false,cx);
+  assert(!byId(draw(),'options-t6'));
   close('reopened');
   assert.deepEqual(later(),kept);
   assert.equal(presence(byId(section('later'),'history-right')),undefined,'closing again leaves one saved row');

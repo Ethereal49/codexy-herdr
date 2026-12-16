@@ -161,7 +161,7 @@ function historyRow(view, t, s, x, ctx, list, ids, archived = false) {
   // Codex asks before it resumes a thread archived there, and unarchives it if you say yes.
   const how = s.archived && s.kind === 'codex' ? 'Codex will ask to unarchive it' : kind.name;
   const hold = { kind: 'history', id: s.id, list, project: s.project, filed: Boolean(ctx.config.filed?.[s.id]), from: key, label: s.title };
-  const row = hoverable(view.pointer, h_flex().id(key).relative().h(30).flex_none().pl(x).pr(8).gap(7).rounded(7).items_center().cursor_pointer().text_color(t.foreground), key);
+  const row = h_flex().id(key).relative().h(30).flex_none().pl(x).pr(8).gap(7).rounded(7).items_center().cursor_pointer().text_color(t.foreground);
   // A section takes sessions from anywhere; a project only its own, which is where they resume.
   const block = view.pointer.lands(row, key, (held, after) => {
     if (section) return view.pointer.sectionDrop(held, section, sessionSlot(s.id), after, ctx);
@@ -176,7 +176,7 @@ function historyRow(view, t, s, x, ctx, list, ids, archived = false) {
     return block.h_auto().pl(0).pr(0).gap(0).flex_col().items_stretch()
       .children(sessionLines(view, t, space, session, x - 24, ctx, hold));
   }
-  return view.pointer.holds(block, hold).hover(el => el.bg(t.hover).text_color(t.foreground))
+  return view.pointer.holds(hoverable(view.pointer, block, key), hold).hover(el => el.bg(t.hover).text_color(t.foreground))
     .tooltip(`${s.title} · ${duration(ctx.now - s.at)} ago · ${elsewhere ? `open in another app (${kind.name})` : how}`)
     .on_click(e => sessionClick(view, e,{title:s.title,past:s},()=>view.resume(s)))
     .on_mouse_down('right',()=>pastMenu(s))
