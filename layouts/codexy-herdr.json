@@ -199,6 +199,14 @@
                 "mod": "codexy-projects",
                 "props": { "mode": "pr-inbox" }
               }
+            },
+            {
+              "id": "schedules-page",
+              "type": "block",
+              "content": {
+                "mod": "codexy-schedules",
+                "props": { "mode": "page" }
+              }
             }
           ]
         },

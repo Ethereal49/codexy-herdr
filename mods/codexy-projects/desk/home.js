@@ -9,7 +9,7 @@ import { icon, programIcon, toolButton } from '../widgets.js';
 import { newSession, openPreview } from '../dialogs/open.js';
 import { bindingsKey, terminalDetail } from '../sessions/local.js';
 import { KIND, linkedPanes, AgentTitles } from '../sessions/titles.js';
-import { onHome, openInbox, leaveHome } from './pages.js';
+import { onHome, openInbox, openSchedules, leaveHome } from './pages.js';
 import { pulseKey } from './pulse.js';
 import SectionTabs, { focus } from './tabs.js';
 
@@ -193,8 +193,8 @@ export default class Home {
       .child(text('Agents',t.foreground,compact ? 19 : 22).font_semibold())
       .child(div().flex_1())
       .child(action('inbox','inbox','PR Inbox',openInbox))
-      .child(action('schedules','clock','Schedules',()=>run('mod.open',{name:SCHEDULES}))
-        .when(shared(SCHEDULES + '.summary')?.attention,el=>el.child(dot(t.blocked,6))))
+      .child(action('schedules','clock','Schedules',()=>openSchedules())
+        .when(shared(SCHEDULES + '.summary')?.attention,el=>el.child(dot('#ed9a46',6))))
       .child(action('new','square-pen','New session',() => newSession(),true,width>=400).ml(4));
     const search = row().id('home-search').h(32).min_w(0).gap(8).px(10).rounded(9).bg(t.input)
       .child(icon('search',15).text_color(t.muted))

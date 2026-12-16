@@ -15,7 +15,7 @@ import { config, save, SORTS, projectFolders, mark, shareMap } from '../preferen
 import { STATUS_WORD, icon, toolButton, statusBadge } from '../widgets.js';
 import { recordPulse } from '../desk/pulse.js';
 import SectionTabs, { focus } from '../desk/tabs.js';
-import { deskPage, openInbox, toggleHome, sidebarWidth, toggleSidebar, toggleActivity } from '../desk/pages.js';
+import { deskPage, openInbox, openSchedules, toggleHome, sidebarWidth, toggleSidebar, toggleActivity } from '../desk/pages.js';
 import { AgentTitles } from '../sessions/titles.js';
 import { popup, nameDialog, importDialog, addFolder, addProject, newSession, openPreview } from '../dialogs/open.js';
 import Workspaces from './workspaces.js';
@@ -256,6 +256,19 @@ export default class Sidebar extends Workspaces {
       .text_color(primary ? t.foreground : t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_click(action).child(icon(glyph)).child(div().min_w(0).truncate().child(text));
   }
+  schedules() {
+    const t = theme(), {count,attention,incomplete} = shared(SCHEDULES + '.summary') ?? {};
+    return this.action('schedules', 'Schedules', () => openSchedules(), 'clock')
+      .when(deskPage() === 'schedules-page', el => el.bg(t.selected).text_color(t.foreground))
+      .child(div().flex_1())
+      .child(div().tooltip(incomplete ? 'Some schedules could not be read' : 'Active schedules').text_size(12)
+        .text_color(incomplete ? '#ed9a46' : t.dim).child(incomplete ? count+'+' : String(count ?? '')))
+      .when(attention > 0, el => el.child(h_flex().id('schedules-attention').items_center().justify_center()
+        .min_w(20).h(19).px(5).rounded(6).bg('#ed9a4620').text_color('#ed9a46').text_size(11.5).font_semibold()
+        .tooltip('Schedules that need attention').accessibility_label('Show schedules that need attention')
+        .on_click((_e,cx) => { cx.stop_propagation(); openSchedules('attention'); })
+        .child(String(Number(attention)))));
+  }
   render(cx) {
     // Keep the rows under the pointer stable, even if an agent changes rank mid-drag.
     if (this.pointer.held && this.snapshot) {
@@ -333,7 +346,7 @@ export default class Sidebar extends Workspaces {
         .child(this.action('global-new-session', 'New session', () => newSession(this.sessions.index), 'square-pen', true))
         .child(this.action('pr-inbox', 'PR Inbox', openInbox, 'inbox')
           .when(deskPage() === 'pr-inbox', el => el.bg(t.selected).text_color(t.accent)))
-        .child(this.action('schedules', 'Schedules', () => run('mod.open', { name: SCHEDULES }), 'clock').child(div().flex_1()).child(div().text_size(12).text_color(shared(SCHEDULES + '.summary')?.attention ? t.blocked : t.dim).child(String(shared(SCHEDULES + '.summary')?.count ?? ''))))
+        .child(this.schedules())
       )
       .when(!activity, el => el.child(h_flex().flex_none().h(30).mt(8).pl(11).pr(8).gap(2).items_center().border_t(1).border_color(t.border)
         .children(this.summary(t, tree))

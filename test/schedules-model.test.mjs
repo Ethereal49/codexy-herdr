@@ -124,7 +124,7 @@ test('claiming moves the task on first, so a second look finds nothing due', () 
   const c = tasks.claim(t, now, 'r1');
   assert.equal(tasks.decide(c, now, null, 0).action, 'wait');
   assert.equal(c.nextRunAt, t.createdAt + 20 * MIN);
-  assert.deepEqual(c.runs[0], { id: 'r1', at: now, result: 'pending' });
+  assert.deepEqual(c.runs[0], { id: 'r1', at: now, scheduledAt: t.nextRunAt, result: 'pending' });
 });
 
 test('a run lost to a reload is marked unknown and never resent', () => {

@@ -38,7 +38,8 @@ test('installs the complete layout beside existing settings and is safe to repea
   assert.equal(strip.size.px,56);
   assert.deepEqual(strip.children[1].content,{mod:'codexy-projects',props:{mode:'section-tabs'}});
   assert.deepEqual(strip.children.map(n=>n.id), ['home-tab','tabs']);
-  assert.deepEqual(desk.children.map(n=>n.id), ['work-body','home','pr-inbox']);
+  assert.deepEqual(desk.children.map(n=>n.id), ['work-body','home','pr-inbox','schedules-page']);
+  assert.deepEqual(desk.children.at(-1).content,{mod:'codexy-schedules',props:{mode:'page'}});
   assert.equal(desk.active,'work-body');
   const panel = desk.children[0].children.find(block=>block.id==='panel');
   assert.equal(panel.children[0].children.find(b=>b.id==='files').content.mod,'codexy-files');

@@ -45,7 +45,7 @@ export function workspace() {
   const env = { View:class {}, div:()=>element('div'),svg:path=>element(path),image:path=>element(path),v_flex:()=>element('column'),h_flex:()=>element('row'),
     spaces:()=>sp,panes:()=>ps,agents:()=>ui.list,terminals:()=>ui.terms,knownAgents:async()=>[],focused:()=>({agent:'t1'}),setAgentOrder:order=>calls.push(['order',order]),machines:()=>[{name:null,layout:'ready'}],theme:()=>colors,
     run:(...args)=>calls.push(args),shared:key=>state.has(key)?JSON.parse(JSON.stringify(state.get(key))):undefined,setShared:(key,value)=>state.set(key,value),props:()=>ui.inputProps,
-    openOverlay:spec=>calls.push(['overlay',spec]),closeOverlay:id=>calls.push(['close',id]),layout:()=>({id:'sidebar',size:{px:ui.width}}),
+    openOverlay:spec=>calls.push(['overlay',spec]),closeOverlay:id=>calls.push(['close',id]),layout:()=>ui.layout ?? {id:'sidebar',size:{px:ui.width}},
     settings:()=>({zoom:1}),TextView:{html:(id,text)=>element('html').id(id).child(text)},
     window:()=>({active:true,platform:'macos'}),home:()=>'/home/me',exec:(cmd,...args)=>cmd==='claude'?Promise.resolve(ui.claudeExec):ui.execStub(cmd,...args),hc:(...args)=>ui.hcStub(...args),watchFolder:()=>{},pickFolder:(...args)=>ui.pickStub(...args),notify:spec=>calls.push(['notify',spec]),nextCommand:()=>{},readTextFile:()=>{},appHome:()=>'/home',
     InputState:{new:()=>input},Input:{new:()=>element('input')},

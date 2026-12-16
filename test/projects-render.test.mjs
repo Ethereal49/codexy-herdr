@@ -117,6 +117,29 @@ test('Hidden tabs retain sessions and restore in user order', () => {
   calls.length=0;
 });
 
+test('Schedules count and warning have separate click targets, including a legacy layout', () => {
+  const { ui, cx, view, flat, byId, state, fired } = workspace();
+  const desk = {id:'desk',active:'work-body',children:[{id:'schedules-page'}]};
+  ui.layout={children:[{id:'work',children:[desk]},{id:'sidebar',size:{px:360}}]};
+  const row = () => byId(flat(view.render(cx)),'schedules');
+  state.set('codexy-schedules.summary',{count:11,attention:2});
+  const badge = byId(flat(row()),'schedules-attention');
+  assert(flat(row()).includes('11'));
+  assert(flat(badge).includes('2'));
+  let stopped=false;
+  badge.attrs.on_click({},{...cx,stop_propagation:()=>{stopped=true;}});
+  assert(stopped);
+  assert.equal(state.get('codexy-schedules.open'),'attention');
+  assert.deepEqual(fired('layout.select').at(-1)[1],{stack:'desk',child:'schedules-page'});
+  row().attrs.on_click({},cx);
+  assert.equal(state.get('codexy-schedules.open'),'all');
+  state.set('codexy-schedules.summary',{count:3,attention:0});
+  assert(!byId(flat(row()),'schedules-attention'));
+  desk.children=[];
+  row().attrs.on_click({},cx);
+  assert.deepEqual(fired('mod.open').at(-1)[1],{name:'codexy-schedules'});
+});
+
 test('Project menu, status and AGY titles', async () => {
   const { ui, cx, sp, ps, agentOf, toggleActivity, screen, flat, byId, view, workspaceMenu } = workspace();
   let nodes = flat(view.render(cx));

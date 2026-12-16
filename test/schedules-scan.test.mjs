@@ -132,3 +132,16 @@ test('a machine with neither app installed still scans cleanly', t => {
   assert.deepEqual([out.codex, out.claudeApp, out.claudeSessions, out.errors], [[], [], [], []]);
   assert.equal(scan(home, 'pending', 'x').pending, 0);
 });
+
+test('Codex run evidence is scoped to the automation; archiving does not prove a result', t => {
+  const home = fixture();
+  t.after(() => rmSync(home, { recursive:true, force:true }));
+  execFileSync('sqlite3',[join(home,'.codex','sqlite','codex.db'),
+    `create table automation_runs(automation_id text, thread_id text, status text, created_at int, updated_at int, inbox_summary text, archived_user_message text);
+    insert into automation_runs values ('a1','th-1','ARCHIVED',222,223,'readable summary','private'),
+    ('a1','th-2','FAILED',111,122,'failed sync','private'),('elsewhere','th-1','SUCCEEDED',333,344,'private','private');`]);
+  const a = scan(home,'all').codex[0];
+  assert.deepEqual(a.runs.map(r=>[r.result,r.at,r.sessionId]),[['unknown',222,'th-1'],['failed',111,'th-2']]);
+  assert.equal(a.runs[0].output,'readable summary');
+  assert(!JSON.stringify(a).includes('private'));
+});

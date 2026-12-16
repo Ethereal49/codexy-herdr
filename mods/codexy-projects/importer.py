@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Read-only session index. Only the preview request reads recent turns for display.
+"""Read-only session index. Preview and schedule receipts can request recent turns separately.
 The index never includes transcripts, credentials or tool output.
 """
 import collections
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -13,13 +14,13 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
-from stores import HOME, clean, nearest
+from stores import HOME, UUID, clean, nearest
 from stores.agy import agy_sessions, agy_titles, read_agy
 from stores.claude import claude_session, read_claude, transcript_cwd
 from stores.codex import read_codex
 from stores.owners import running
-from stores.pi import read_pi
-from stores.preview import preview
+from stores.pi import pi_files, read_pi
+from stores.preview import preview, schedule_runs
 
 
 def symlinks(paths):
@@ -52,6 +53,23 @@ def build(strict=False):
             'sessions': sessions + others, 'skipped': dict(skipped), 'running': running(strict)}
 
 
+def schedule_target(kind, sid):
+    """Only a unique, stored conversation can be resumed without a terminal."""
+    if not re.fullmatch(UUID, sid):
+        return None
+    path = None
+    if kind == 'pi':
+        _, path, cwd = next(pi_files(sid), (None, None, None))
+    elif kind == 'agy':
+        cwd = next((s['cwd'] for s in read_agy([]) if s['id'] == sid), None)
+    elif kind == 'claude':
+        cwd = transcript_cwd(sid, verify=True)
+    else:
+        return None
+    if cwd and os.path.isdir(cwd):
+        return {'cwd': os.path.realpath(cwd), 'file': path, 'busy': sid in running(strict=True, kind=kind)}
+
+
 def resume_candidates(kind, pid, cwd, title):
     if kind == 'claude' and pid.isascii() and pid.isdigit():
         sid = claude_session(int(pid))
@@ -75,6 +93,15 @@ if __name__ == '__main__':
         result = running(strict=True)
     elif args == ['resolve']:
         result = build(strict=True)
+    elif len(args) == 3 and args[0] == 'schedule-target':
+        result = schedule_target(*args[1:])
+    elif len(args) == 2 and args[0] == 'schedule-runs':
+        result = {}
+        for sid, requests in json.loads(args[1]).items():
+            try:
+                result.update(schedule_runs(sid, requests))
+            except (OSError, sqlite3.Error):
+                continue
     elif len(args) == 3 and args[0] == 'preview':
         result = preview(*args[1:])
     elif len(args) == 2 and args[0] == 'tools':

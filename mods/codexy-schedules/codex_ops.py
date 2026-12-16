@@ -15,6 +15,7 @@ read, and is checked before it lands, so a stale panel or a bad edit leaves the 
 """
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -198,7 +199,10 @@ def run(task, sha=None):
 
 
 def queue(task, data, now):
-    sent = subprocess.run(["codex", "queue", "--thread", data["target_thread_id"], "--message", heartbeat(task, data.get("prompt", ""), now), "--resume"], capture_output=True, text=True, timeout=60)
+    thread = data["target_thread_id"]
+    if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", str(thread), re.I):
+        raise Refused("Invalid Codex thread ID")
+    sent = subprocess.run(["codex", "queue", "--thread", thread, "--message", heartbeat(task, data.get("prompt", ""), now), "--resume"], capture_output=True, text=True, timeout=60)
     if sent.returncode != 0:
         raise Refused((sent.stderr or sent.stdout).strip()[:300] or "codex queue failed")
     try:

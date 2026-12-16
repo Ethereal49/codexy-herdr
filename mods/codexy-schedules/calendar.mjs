@@ -79,6 +79,21 @@ export function nextRun(text, after, anchor = after) {
   return cronNext(s, after);
 }
 
+// Find just the most recent missed turn, even after a long sleep.
+export function latestTurn(text, first, now) {
+  if (now - first < MIN_GAP) return first;
+  const rule = parseSchedule(text);
+  if (rule.every) return first + Math.floor((now - first) / rule.every) * rule.every;
+  let last = first, end = now;
+  while (end - last >= MIN_GAP) {
+    const mid = Math.floor((end + last) / 2);
+    const next = cronNext(rule, mid);
+    if (next != null && next <= now) last = next;
+    else end = mid;
+  }
+  return last;
+}
+
 // Why a schedule can't be used, or null.
 export function scheduleError(text, now) {
   const c = parseSchedule(text);

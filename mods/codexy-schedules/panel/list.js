@@ -1,129 +1,100 @@
-import { clockTime } from '../calendar.mjs';
-import { buildRows, isLate, nextLabel } from '../rows.mjs';
-import { agentFor, heldBy } from '../targets.mjs';
-import { pause, resume } from '../tasks.mjs';
-import { div, svg, image } from 'gpui-kit';
-import { ICON, smallButton } from './widgets.js';
-import { liveCodex } from '../live.js';
-import { v_flex, h_flex } from 'gpui-base';
-import { theme, closeOverlay, props, run, notify } from 'herdr';
-import { change, update, codexOp } from '../store.js';
-import { deliver } from '../delivery.js';
+import { div, image } from 'gpui-kit';
+import { v_flex, h_flex, Input } from 'gpui-base';
+import { theme, run, props, closeOverlay } from 'herdr';
+import { buildRows, nextLabel } from '../rows.mjs';
+import { liveAgents } from '../live.js';
+import { AGENTS, ICON, label, line, icon, orange, picker, smallButton, tabs } from './widgets.js';
+import { details, resultLabel, stamp } from './details.js';
 
-const FILTERS = [['all', 'All'], ['codex', 'Codex'], ['claude', 'Claude Code']];
+const states = {all:'All',active:'Active',attention:'Needs attention',paused:'Paused'};
+const sources = {all:'All sources',herdr:'Herdr',codex:'Codex app','claude-app':'Claude app','claude-session':'Claude session'};
+const matches = {
+  all:()=>true, active:r=>r.state==='active', attention:r=>r.attention, paused:r=>r.state!=='active',
+};
+
+function toolbar(view, rows) {
+  const t=theme();
+  const search = line().h(32).min_w(110).flex_1().gap(8).px(10).rounded(8).bg(t.input)
+    .child(icon('search',15).text_color(t.muted))
+    .child(Input.new(view.search).min_w(0).flex_1().text_size(13).text_color(t.foreground))
+    .when(view.search.value(),el=>el.child(line().id('clear-search').cursor_pointer()
+      .on_click((_e,cx)=>{view.search.set_value('');cx.notify();}).child(icon('x'))));
+  const filters = line().gap(7).flex_wrap()
+    .child(picker(view,'filter',{all:'All agents',...AGENTS},view.filter,k=>{view.filter=k;view.select(null);}))
+    .child(picker(view,'source',sources,view.source,k=>{view.source=k;view.select(null);}));
+  const counts = Object.entries(states).map(([key,title])=>[key,title,rows.filter(matches[key]).length]);
+  const status=tabs('status',counts,view.status,key=>{view.status=key;view.select(null);});
+  const narrow=view.width<520, wide=view.width>=940;
+  const close=()=>props()?.overlay!==undefined ? closeOverlay(props().overlay) : run('layout.select',{stack:'desk',child:'work-body'});
+  return v_flex().gap(11).flex_none().pb(12)
+    .child(line().gap(8)
+      .child(label('Schedules',t.foreground,narrow?19:22).font_semibold())
+      .child(div().flex_1())
+      .child(view.draft ? smallButton('resume-draft','Resume draft',(_e,cx)=>{
+        view.mode=view.draft;
+        view.draft=null;
+        view.reset();
+        view.select(view.editing?.row.key ?? null);
+        cx.notify();
+      },true) : smallButton('new',narrow?'New':'+  New schedule',(_e,cx)=>cx.spawn(cx=>view.openForm(cx)),true))
+      .child(line().id('close-page').size(28).justify_center().rounded(7).hover(s=>s.bg(t.hover))
+        .tooltip('Return to session   Esc').cursor_pointer().on_click(close).child(icon('x',16).text_color(t.muted))))
+    .when(narrow,el=>el.child(search.flex_none().w_full()))
+    .when(!wide,el=>el.child(line().gap(8).when(!narrow,l=>l.child(search)).child(filters)))
+    .child(line().gap(12).child(status).when(wide,el=>el.child(search).child(filters)));
+}
 
 export function renderList(view) {
-  const t = theme(), now = Date.now();
-  const rows = buildRows(view.tasks, view.scan, now);
-  const count = key => rows.filter(r => r.state === 'active' && (key === 'all' || r.agent === key)).length;
-  const shown = rows.filter(r => view.filter === 'all' || r.agent === view.filter);
-  const active = shown.filter(r => r.state === 'active'), resting = shown.filter(r => r.state !== 'active');
-  const errors = [...(view.scan?.errors ?? []), ...(view.loadError ? [view.loadError] : [])];
-  return v_flex().size_full().min_h(0)
-    .child(h_flex().h(46).pl(16).pr(10).gap(8).items_center().flex_none()
-      .child(div().flex_1().text_size(14.5).font_semibold().child('Schedules'))
-      .child(smallButton('new', 'New', (_e, cx) => { cx.spawn(cx => view.openForm(cx)); }, true)))
-    .child(h_flex().px(12).pb(8).gap(4).flex_none().border_b(1).border_color(t.border).children(FILTERS.map(([key, label]) =>
-      h_flex().id(`filter-${key}`).h(26).px(9).gap(6).items_center().rounded(7).cursor_pointer().text_size(12)
-        .text_color(view.filter === key ? t.foreground : t.muted).when(view.filter === key, el => el.bg(t.selected))
-        .hover(s => s.bg(t.hover)).on_click((_e, cx) => { view.filter = key; cx.notify(); })
-        .child(label).child(div().text_size(11).text_color(t.dim).child(String(count(key)))))))
-    .child(v_flex().id('schedules-list').flex_1().min_h(0).p(6).overflow_y_scrollbar()
-      .when(!view.loaded, el => el.child(div().p(10).text_color(t.dim).child('Reading schedules…')))
-      .when(view.loaded && shown.length === 0, el => el.child(div().p(10).text_color(t.dim).child('Nothing scheduled here.')))
-      .children(active.map(r => renderRow(view, r, now)))
-      .when(resting.length > 0, el => el
-        .child(h_flex().id('paused-toggle').h(30).mt(4).px(10).gap(6).items_center().flex_none().rounded(7).cursor_pointer().text_size(11.5).text_color(t.dim)
-          .hover(s => s.bg(t.hover)).on_click((_e, cx) => { view.showPaused = !view.showPaused; cx.notify(); })
-          .child(svg(`mods/workspace-chrome/chevron-${view.showPaused ? 'down' : 'right'}.svg`).size(12).flex_none())
-          .child(`Paused or expired (${resting.length})`))
-        .when(view.showPaused, el => el.children(resting.map(r => renderRow(view, r, now))))))
-    .when(errors.length > 0, el => el.child(div().px(14).py(6).flex_none().text_size(11).text_color(t.blocked).child(errors.join('; '))))
-    .when(view.filter !== 'codex', el => el.child(div().px(14).py(8).flex_none().border_t(1).border_color(t.border).text_size(11).text_color(t.dim)
-      .child('Claude cloud routines (/schedule) aren’t stored on this machine, so they aren’t listed.')));
+  const t=theme(), now=Date.now(), compact=view.width<740, pad=view.width<560?14:26;
+  const query=view.search.value().trim().toLowerCase();
+  const rows=buildRows(view.tasks,view.scan,now,liveAgents()).filter(r=>
+    (view.filter==='all' || r.agent===view.filter) && (view.source==='all' || r.key.startsWith(view.source+':')) &&
+    (!query || [r.name,r.target,r.thread,r.cwd,r.when,r.prompt,r.source,AGENTS[r.agent]].some(s=>s?.toLowerCase().includes(query))));
+  const shown=rows.filter(matches[view.status]);
+  const selected=shown.find(r=>r.key===view.open);
+  const fold=view.status==='all' && !query;
+  const resting=fold ? shown.filter(matches.paused) : [];
+  const main=fold ? shown.filter(matches.active) : shown;
+  const errors=[...(view.scan?.errors ?? []), ...(view.loadError ? [view.loadError] : [])];
+  const full=!selected && !compact;
+  const list=v_flex().flex_1().min_h(0).min_w(0)
+    .when(full && shown.length,el=>el.child(line().h(32).gap(14).px(10).flex_none()
+      .child(label('Schedule',t.dim).flex_1()).child(label('Target',t.dim).w(176))
+      .child(label('Last run',t.dim).w(120)).child(label('Next run',t.dim).w(110))))
+    .child(v_flex().id('schedules-list').flex_1().min_h(0).track_scroll(view.scroll).overflow_y_scrollbar()
+      .when(!view.loaded,el=>el.child(label('Reading schedules…').p(16)))
+      .when(view.loaded && !shown.length,el=>el.child(v_flex().items_center().py(50).gap(12)
+        .child(icon('clock',22).text_color(t.dim))
+        .child(label(errors.length?'Some schedules could not be read.':view.status==='attention'?'No schedules need attention':query?'No matching schedules':'Nothing scheduled here.',t.muted,14))
+        .when(query || [view.source,view.filter,view.status].some(k=>k!=='all'),s=>s.child(smallButton('reset','Clear filters',(_e,cx)=>{view.reset();cx.notify();})))))
+      .children(main.map(r=>renderRow(view,r,now,full)))
+      .when(resting.length,el=>el.child(line().id('paused-toggle').h(34).gap(6).px(8).mt(4).flex_none().rounded(7)
+        .text_color(t.muted).text_size(12).cursor_pointer().hover(s=>s.bg(t.hover))
+        .on_click((_e,cx)=>{view.showPaused=!view.showPaused;cx.notify();})
+        .child(icon(view.showPaused?'chevron-down':'chevron-right',12)).child(`Paused or expired (${resting.length})`))
+        .when(view.showPaused,s=>s.children(resting.map(r=>renderRow(view,r,now,full))))));
+  return v_flex().size_full().min_h(0).px(pad).pt(pad-2)
+    .when(!compact || !selected,el=>el.child(toolbar(view,rows)))
+    .when(errors.length,el=>el.child(div().py(6).text_size(12).text_color(orange).child(errors.join('; '))))
+    .child(h_flex().items_stretch().flex_1().min_h(0).gap(16).border_t(1).border_color(t.border)
+      .when(!selected || !compact,el=>el.child(list))
+      .when(selected,el=>el.child(details(view,selected,compact))))
+    .when(!compact,el=>el.child(line().h(32).border_t(1).border_color(t.border).flex_none()
+      .child(label('Herdr schedules run while this layout is open. Claude cloud routines are not listed.',t.dim,11.5))));
 }
 
-function renderRow(view, r, now) {
-  const t = theme(), open = view.open === r.key;
-  const lateColor = r.failed || isLate(r, now) ? t.blocked : r.state === 'active' ? t.muted : t.dim;
-  return v_flex().flex_none().rounded(8).when(open, el => el.bg(t.raised))
-    .child(h_flex().id(`row-${r.key}`).h(44).px(10).gap(10).items_center().flex_none().rounded(8).cursor_pointer()
-      .hover(s => s.bg(t.hover)).on_click((_e, cx) => { view.open = open ? null : r.key; view.confirming = null; cx.notify(); })
-      .child(image(ICON[r.agent]).size(16).flex_none().opacity(r.state === 'active' ? 1 : 0.5))
-      .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(div().truncate().text_color(r.state === 'active' ? t.foreground : t.muted).child(r.name))
-        .child(div().truncate().text_size(11).text_color(t.dim).child(`${r.when} · ${r.source}`)))
-      .when(r.failed, el => el.child(div().size(6).rounded_full().flex_none().bg(t.blocked)))
-      .child(div().flex_none().text_size(11.5).text_color(lateColor).child(nextLabel(r, now))))
-    .when(open, el => el.child(renderDetails(view, r, now)));
-}
-
-function renderDetails(view, r, now) {
-  const t = theme();
-  const fact = (label, value) => h_flex().gap(8).items_start()
-    .child(div().w(64).flex_none().text_color(t.dim).child(label)).child(div().flex_1().min_w(0).text_color(t.muted).child(String(value)));
-  const facts = [];
-  if (r.target) facts.push(fact(r.source === 'Claude app' ? 'Runs in' : 'Session', r.target));
-  if (r.cwd && r.cwd !== r.target) facts.push(fact('Folder', r.cwd));
-  if (r.next) facts.push(fact('Next', clockTime(r.next, now)));
-  if (r.last) facts.push(fact('Last', clockTime(r.last, now)));
-  if (r.own && r.state === 'active' && r.expiresAt) facts.push(fact('Stops', clockTime(r.expiresAt, now)));
-  if (r.deferred) facts.push(fact('Waiting', r.deferred));
-  if (r.note) facts.push(fact('Note', r.note));
-  const held = r.codex ? heldBy(r.codex, liveCodex()) : null;
-  if (held && r.state === 'active') facts.push(fact('Note', `This thread is open in ${held.address}, and a thread has one writer, so the Codex app can’t run it until that closes. Run now still reaches it, or use Run in Herdr.`));
-  const run0 = r.runs?.[0];
-  if (run0) facts.push(fact('Result', `${run0.result}${run0.detail ? `: ${run0.detail}` : ''}`));
-  return v_flex().px(12).pt(2).pb(12).gap(8).text_size(11.5)
-    .child(v_flex().gap(3).children(facts))
-    .when(r.own, el => el.child(renderActions(view, r)))
-    .when(Boolean(r.codex) && !r.codex.hosted, el => el.child(renderCodexActions(view, r)))
-    .when(Boolean(r.prompt), el => el.child(div().id(`prompt-${r.key}`).p(8).rounded(7).bg(t.background).border_1().border_color(t.border).text_color(t.muted).child(r.prompt)));
-}
-
-function renderActions(view, r) {
-  const live = agentFor(r, liveCodex());
-  const deleting = view.confirming === r.key;
-  return h_flex().gap(6).pt(2)
-    .child(smallButton(`run-${r.id}`, 'Run now', (_e, cx) => { cx.spawn(cx => view.act(cx, () => deliver(r.id, true))); }))
-    .child(r.state === 'active'
-      ? smallButton(`pause-${r.id}`, 'Pause', (_e, cx) => { cx.spawn(cx => view.act(cx, () => update(r.id, pause))); })
-      : smallButton(`resume-${r.id}`, 'Resume', (_e, cx) => { cx.spawn(cx => view.act(cx, () => update(r.id, x => resume(x, Date.now())))); }))
-    .child(smallButton(`edit-${r.id}`, 'Edit', (_e, cx) => view.openEdit(cx, r, 'edit')))
-    .when(Boolean(live), el => el.child(smallButton(`go-${r.id}`, 'Go to session', () => {
-      const current = agentFor(r, liveCodex());
-      if (!current) return;
-      closeOverlay(props().overlay);
-      run('agent.focus', { terminal: current.address });
-    })))
-    .when(Boolean(r.original), el => el.child(smallButton(`back-${r.id}`, 'Back to Codex', (_e, cx) => { cx.spawn(cx => view.act(cx, () => view.handBack(r))); })))
-    .child(div().flex_1())
-    .child(smallButton(`delete-${r.id}`, deleting ? (r.from ? 'Really delete here' : 'Really delete') : 'Delete', (_e, cx) => {
-      if (!deleting) { view.confirming = r.key; cx.notify(); return; }
-      view.confirming = null;
-      cx.spawn(cx => view.act(cx, () => change(tasks => tasks.filter(x => x.id !== r.id))));
-    }));
-}
-
-// The same choices as the Codex app's own, plus handing the task to Herdr's clock. A file the app
-// can't read can only be fixed or removed.
-function renderCodexActions(view, r) {
-  const a = r.codex, deleting = view.confirming === r.key;
-  const op = (id, text, work) => smallButton(`${id}-${r.id}`, text, (_e, cx) => { cx.spawn(cx => view.act(cx, work)); });
-  return h_flex().gap(6).pt(2).flex_wrap()
-    .when(a.broken, el => el.child(op('repair', 'Fix file', () => codexOp('repair', r.id, a.sha))))
-    .when(!a.broken, el => el
-      .child(op('run', 'Run now', () => view.runCodex(r)))
-      .child(r.state === 'active' ? op('pause', 'Pause', () => codexOp('pause', r.id, a.sha)) : op('resume', 'Resume', () => codexOp('resume', r.id, a.sha)))
-      .child(smallButton(`edit-${r.id}`, 'Edit', (_e, cx) => view.openEdit(cx, r, 'edit')))
-      .when(a.kind === 'heartbeat' && Boolean(a.target_thread_id), el => el.child(smallButton(`takeover-${r.id}`, 'Run in Herdr', (_e, cx) => view.openEdit(cx, r, 'takeover')))))
-    .child(div().flex_1())
-    .child(smallButton(`delete-${r.id}`, deleting ? 'Really delete' : 'Delete', (_e, cx) => {
-      if (!deleting) { view.confirming = r.key; cx.notify(); return; }
-      view.confirming = null;
-      cx.spawn(cx => view.act(cx, async () => {
-        const { copy } = await codexOp('delete', r.id, a.sha);
-        notify({ title: `Deleted: ${r.name}`, body: `A copy, with its memory, is in ${copy}`, level: 'info' });
-      }));
-    }));
+function renderRow(view,r,now,full) {
+  const t=theme(), on=view.open===r.key, last=r.runs[0], time=nextLabel(r,now);
+  return line().id('row-'+r.key).h(62).px(10).gap(full?14:10).flex_none().rounded(8).cursor_pointer()
+    .when(on,el=>el.bg(t.selected)).hover(s=>s.bg(t.hover))
+    .on_click((_e,cx)=>{ view.select(on?null:r.key); view.handle.focus(); cx.notify(); })
+    .child(image(ICON[r.agent]).size(19).flex_none().opacity(r.state==='active'?1:.58))
+    .child(v_flex().flex_1().min_w(0).gap(4)
+      .child(line().gap(6).when(r.attention,el=>el.child(div().size(6).rounded(3).bg(orange).flex_none()))
+        .child(label(r.name,r.state==='active'?t.foreground:t.muted,13.5).font_medium().tooltip(r.name)))
+      .child(label(r.when+'  ·  '+r.source,t.muted)))
+    .when(full,el=>el.child(label(r.target ?? r.cwd ?? '—').w(176).tooltip(r.target ?? r.cwd ?? ''))
+      .child(v_flex().w(120).gap(3).child(resultLabel(last)).when(r.last,s=>s.child(label(stamp(r.last,false),t.dim,11.5)))))
+    .child(v_flex().flex_none().gap(3).when(full,el=>el.w(110))
+      .child(label(time,r.attention?orange:t.muted)).when(!full && last,el=>el.child(resultLabel(last))));
 }

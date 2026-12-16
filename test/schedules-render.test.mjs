@@ -58,9 +58,10 @@ test('Go to session appears only while the session is live', async () => {
   assert.equal(byId(h.render(), 'go-task1'), undefined);
 });
 
-test('New: picks the only session, refuses bad input, and creates a working task', async () => {
+test('New: picks the only bound session, refuses bad input, and creates a working task', async () => {
   const list = [{ address: 't9', app: 'codex', status: 'idle', title: 'Fix | r', space_name: 'S' }];
   const { w, h } = await panel({ list, index: { Fix: [{ id: THREAD, updated_at: '2026-11-01T00:00:00Z' }] } });
+  w.shared.set('codexy-projects.sessions',{t9:THREAD});
   await click(h, 'new');
   assert.equal(h.view.selected.thread, THREAD);
   await click(h, 'create');
@@ -329,6 +330,7 @@ test('a Herdr task can be edited in place', async () => {
 test('a rejected task write leaves the new form and message intact', async () => {
   const {w,h} = await panel({list:[{address:'t9',app:'codex',title:'Fix | r'}],index:{Fix:[{id:THREAD}]}});
   await click(h, 'new');
+  await click(h, 'session-t9:'+THREAD);
   h.view.message.set_value('keep this draft');
   w.beforeWrite = () => { throw new Error('disk full'); };
   await click(h, 'create');

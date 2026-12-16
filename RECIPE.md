@@ -1,14 +1,14 @@
 # Codexy Herdr
 
-A Codex-style workbench inside Herdr Desktop. The left tree carries projects and sessions; opening Schedules lets you send the next instruction into an existing Codex thread.
+A Codex-style workbench inside Herdr Desktop. The left tree carries projects and sessions. Schedules can continue a conversation or start a new one each run.
 
 ![Codexy Herdr](preview.png)
 
 ## What you see
 
 - Left: a 360 px Projects column with **New session**, **PR Inbox**, and **Schedules**. **Herdr ⌄** holds project, section, machine and import actions. Below is a tree organized by section, project, session and agent. The sidebar switch and Herdr logo stay in place when the column collapses to a 138 px rail with **Cmd+B** or the sidebar switch.
-- Right: a fixed **Home** button before the session tabs, a stack for Home, PR Inbox and the active terminal, and a status bar. Files and Changes are available in a 368 px right panel, hidden initially. Pane padding and overlapping panels use the active Herdr theme.
-- Schedules opens a 580 × 640 px popup. Source badges distinguish Herdr, Codex App, Claude App and Claude session jobs; filters and expanded rows show status, rules, messages and actions.
+- Right: a fixed **Home** button before the session tabs, a stack for Home, PR Inbox, Schedules and the active terminal, and a status bar. Files and Changes are available in a 368 px right panel, hidden initially. Pane padding and overlapping panels use the active Herdr theme.
+- **Schedules** opens a desk page. Search and filter by status, agent and source. Select a task for **Overview** or **Runs**. Show details beside the list on wide screens and in place of the list on narrow screens.
 
 ## How it behaves
 
@@ -24,16 +24,17 @@ A Codex-style workbench inside Herdr Desktop. The left tree carries projects and
 - **Activity view** (Option+Cmd+U) switches the sidebar from the project tree to a cross-project list. Priority comes first, then Today, Yesterday and Earlier. Within each date group, put running sessions first before pagination, newest first within each set. Show live sub-agents under their parent without consuming separate page slots. Activity has its own fold state. Only selected, unarchived history is included.
 - A dot on the tool icon marks an open conversation, including idle agents. A ring marks one open outside Herdr. History alone has neither. Keep working, approval and unread marks separate. A lone agent occupies its session row; multiple agents and sub-agents have separate rows. Pin, focus, sort by priority or drag to file sessions into sections without moving their underlying terminal. Project menus expose Git worktrees.
 - Import is opt-in and supports individual projects and sessions. Both views focus an open session or show its local preview and composer while the CLI resumes in its original folder. If a switched terminal still owns the old name, use a free core name and tab for the original ID. Recheck the current thread and process before sending to an idle agent or releasing a dedicated resume pane with a visible empty prompt after 30 minutes in the background. Archiving here stays local to Herdr.
-- **Shift+Cmd+S** opens Schedules. The sidebar shows the active count. Create a task here or through the Codex skill. Defer while busy or while an earlier message is queued. Skip a turn awaiting approval. Report **Queued** separately from a running session. Offer to open the same thread if Codex could not resume it.
+- **Shift+Cmd+S** opens Schedules. The sidebar shows the active count. Its orange count opens **Needs attention**. Count each affected task once. Keep drafts when switching views.
+- Schedule Codex, Claude Code, AGY or Pi. For an existing Codex thread, defer while busy or while an earlier message is queued. Skip a turn awaiting approval. Report **Queued** separately from completion. For other runs, launch the CLI without writing to a terminal. Resume only an identified, available conversation in its original folder.
 - Automatic recovery checks for a new shell PID at the same kept local address. Recheck the foreground process before sending. A normal exit leaves the original shell alone. Follow conversation changes even when the process stays alive. Replace stale automatic titles in the sidebar, Home and the tab strip without overwriting user names.
 
 ## Built from
 
-- `layouts/codexy-herdr.json`: sidebar and work columns. Reuse Herdr’s `workspace-chrome`, `pane`, `changes` and `workspace-status`. The work column contains a tab strip and a `desk` stack with `work-body`, `home` and `pr-inbox`. Use `layout.select` for page changes.
+- `layouts/codexy-herdr.json`: sidebar and work columns. Reuse Herdr’s `workspace-chrome`, `pane`, `changes` and `workspace-status`. The work column contains a tab strip and a `desk` stack with `work-body`, `home`, `pr-inbox` and `schedules-page`. Use `layout.select` for page changes.
 - The Projects entry point selects a screen by `props.mode`. The default is the project tree in `sidebar/`. Use `desk/` for `brand`, `home-tab`, `section-tabs`, `home` and `pr-inbox`. Route pickers, menus, previews and the composer to `dialogs/`. Keep identity, history placement and launch decisions in `sessions/`. The sidebar shares the verified thread ID, process and terminal creation time with Schedules and recovery.
 - `codexy-files`: a layout-local variant of Herdr’s Files pane. Right-click a local file to open it in the default application. Python reads bounded CSV/TSV samples and requests local thumbnails from Quick Look on macOS.
 - `codexy-projects`: GPUI tree, session tabs, Home agent list and menus; calls Herdr space, tab and agent commands. The Python importer reads Codex projects and SQLite history, Claude and Pi transcripts and local AGY summaries. Map open Codex rollout paths to thread IDs via SQLite, not the UUID in the filename. Pi requires a unique filename matching the session header. Use the native resume record only if its owner belongs to the live terminal. On demand the importer reads recent visible messages (up to 24 from the last 4 MiB, 6,000 characters per message), or the AGY preview.
-- `codexy-schedules`: the zero-height block starts `clock.js`. A `mod.open` overlay starts `panel/`. The companion skill writes inbox requests. Save the claim before calling `codex queue --thread … --resume`. Use `scan.py` for local sources. Only `codex_ops.py` mutates Codex App schedules in response to user actions.
+- `codexy-schedules`: only the zero-height block starts `clock.js`. The page loads `panel/`. The palette and shortcut redirect `mod.open` to the page. The companion skill can request a Codex follow-up, not a local command. Save the claim before delivery. Use `codex queue --thread … --resume` for existing Codex threads and `runner.py` for CLI runs and prechecks. Read local sources with `scan.py`. Only `codex_ops.py` mutates Codex App schedules in response to user actions.
 - `importer.py tools` uses `stores/tools.py` to read the last 1 MiB of a matched local session. Match by explicit ID or process ownership. Home polls working sessions every second and skips unchanged files. Show the latest call and its outcome in the row. Keep up to ten calls in the tooltip. Remote or unidentifiable sessions show status only.
 - `codexy-resume`: zero-height local recovery block. Share the sidebar’s verified Codex and Claude IDs with their terminal PID and creation time. Claude can also use its PID record. Resolve AGY by the foreground PID’s single presence lock. Leave Pi to native OSC 7577 recovery on herdr-core 0.1.23+ with Pi 1.7.0+. Only known older versions use an explicit session argument or a single unambiguous file.
 
@@ -47,6 +48,7 @@ The two zero-height blocks need to be in the active layout. Keep state names sco
 - From fixture history, importing a project exposes the right title; opening it targets the original folder and thread with normal permissions.
 - Drag a session above a project, then drag a second project above that session. Close the session and reopen it. The three rows keep their order across a restart.
 - Close a local session without importing it, both under a project and after dragging it to a different section. The same row remains without an open marker. Reopening it restores the original conversation without duplicating the row.
-- An inbox request is consumed once, and a due run queues a message to that exact Codex thread. The task’s result is visible in Schedules.
+- An inbox request is consumed once and a due run queues a message to that exact Codex thread. Show its answer only for the matching heartbeat and turn. An external run with no known outcome stays **Unknown**.
+- A missed schedule runs at most once, within its chosen window. A failed precheck or an expired window leaves a skipped run. Restarting after a claim reads the receipt or marks the outcome unknown without sending again.
 - Switch Codex threads in place, including a rollout whose filename carries a different UUID. The original history and the current terminal must open separately. A draft for one must not reach the other.
 - After a core restart, two same-folder sessions per tool (Codex, Claude Code, AGY and Pi) resume their own IDs once. Neither native Pi editor receives a second command. Exiting an agent normally clears its open marker and does not relaunch it.

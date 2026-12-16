@@ -24,6 +24,43 @@ def recent_bytes(path):
         return f.read(limit)
 
 
+def rollout_path(sid):
+    path = rollout(sid)
+    return path + '.zst' if path and not os.path.isfile(path) else path
+
+
+def schedule_runs(sid, requested):
+    """Only expose the final answer to a turn containing one exact heartbeat."""
+    from xml.sax.saxutils import escape
+
+    path = rollout_path(sid) if re.fullmatch(UUID, sid) else None
+    if not path or not os.path.isfile(path):
+        return {}
+    markers = {f'<heartbeat>\n<automation_id>{escape(key)}</automation_id>\n<current_time_iso>{stamp}</current_time_iso>': run
+               for run, key, stamp in requested}
+    turns, answers = {}, {}
+    for record in records(recent_bytes(path)):
+        if record.get('type') != 'event_msg' or not isinstance(record.get('payload'), dict):
+            continue
+        event = record['payload']
+        turn = event.get('turn_id')
+        if not turn:
+            continue
+        if event.get('type') == 'item_completed' and event.get('thread_id') == sid:
+            role, text = visible_message('codex', record)
+            if role == 'user':
+                header, _, body = text.partition('\n<instructions>\n')
+                single = body.rstrip().endswith('\n</instructions>\n</heartbeat>') and body.count('</heartbeat>') == 1
+                turns[turn] = markers.get(header) if single and turn not in turns else None
+        elif event.get('type') == 'task_complete' and turns.get(turn):
+            answer = event.get('last_agent_message')
+            result = {'result': 'completed', 'output': answer[:16000]} if isinstance(answer, str) and answer.strip() else {'result': 'unknown'}
+            if event.get('started_at') and event.get('completed_at'):
+                result.update(startedAt=event['started_at'] * 1000, endedAt=event['completed_at'] * 1000)
+            answers[turns[turn]] = result
+    return answers
+
+
 def preview(kind, sid):
     if not re.fullmatch(UUID, sid):
         return []
@@ -32,9 +69,7 @@ def preview(kind, sid):
             row = db.execute('select preview from conversation_summaries where conversation_id=?', (sid,)).fetchone()
         return [{'role': 'preview', 'text': row[0][:4000]}] if row and row[0] else []
     if kind == 'codex':
-        path = rollout(sid)
-        if path and not os.path.isfile(path):
-            path += '.zst'
+        path = rollout_path(sid)
     elif kind == 'claude':
         path = transcript(sid)
     elif kind == 'pi':

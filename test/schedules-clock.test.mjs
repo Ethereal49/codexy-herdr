@@ -159,7 +159,7 @@ test('the clock tells the sidebar row its count and failures, and only when they
   w.seed([{ ...dueTask(), nextRunAt: Date.now() + 500000, runs: [{ at: 1, result: 'failed' }] }]);
   const h = w.make();
   await h.settle();
-  assert.deepEqual(w.shared.get('codexy-schedules.summary'), { count: 2, attention: true });
+  assert.deepEqual(w.shared.get('codexy-schedules.summary'), { count: 2, attention: 1 });
   const sets = w.sets;
   await h.view.tick();
   assert.equal(w.sets, sets, 'setting it redraws every mod');
@@ -212,6 +212,7 @@ test('an unreadable queue defers the task until it can be checked', async () => 
   const [waiting] = w.tasks();
   assert.match(waiting.deferred, /queue/i);
   assert.equal(waiting.runs.length, 0);
+  assert.equal(w.shared.get('codexy-schedules.summary').attention,1);
   w.queueError = false;
   await h.view.tick();
   assert.equal(w.tasks()[0].runs[0].result,'queued');

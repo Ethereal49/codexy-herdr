@@ -1,19 +1,13 @@
 import { clockTime, describeSchedule } from './calendar.mjs';
-import { buildRows } from './rows.mjs';
 import { agentFor } from './targets.mjs';
-import { decide, newTask, settle, skip, taskError } from './tasks.mjs';
-import { checking, exec, readTextFile, notify, shared, setShared } from 'herdr';
+import { decide, inFlight, newTask, settle, skip, taskError, usesQueue } from './tasks.mjs';
+import { checking, exec, readTextFile, notify } from 'herdr';
 import { MOD } from './profile.mjs';
-import { change, INBOX, load, scan, update } from './store.js';
-import { deliver } from './delivery.js';
-import { liveCodex } from './live.js';
+import { change, INBOX, load, removeTask, scan, update, withReplies } from './store.js';
+import { deliver, pendingFor, recover } from './delivery.js';
+import { liveAgents, publish, visible } from './live.js';
 
 const TICK = 30000, SCAN_EVERY = 120000;
-const SUMMARY = MOD + '.summary';
-
-async function pendingFor(thread) {
-  try { return (await scan('pending', thread)).pending; } catch { return null; }
-}
 
 async function nameOf(thread) {
   try { return (await scan('thread', thread)).name; } catch { return null; }
@@ -24,14 +18,14 @@ export default class Clock {
     if (checking()) return;
     this.scan = null;
     this.scannedAt = 0;
-    cx.spawn(async () => {
+    cx.spawn(async cx => {
       await exec('mkdir', ['-p', INBOX()]);
-      await this.tick();
+      await this.tick(cx);
     });
-    cx.timer.every(TICK, cx => { cx.spawn(() => this.tick()); });
+    cx.timer.every(TICK, cx => { cx.spawn(cx => this.tick(cx)); });
   }
 
-  async tick() {
+  async tick(cx) {
     if (this.ticking) return;
     this.ticking = true;
     try {
@@ -39,12 +33,16 @@ export default class Clock {
       const now = Date.now();
       const { tasks } = await load();
       await this.housekeep(tasks, now);
-      for (const t of tasks) await this.step(t);
+      for (const t of tasks) await this.step(t, cx);
+      if (visible()) {
+        this.scannedAt = 0;
+        return;
+      }
       if (now - this.scannedAt >= SCAN_EVERY) {
         this.scannedAt = now;
-        this.scan = await scan('all').catch(() => this.scan);
+        this.scan = await scan('all').catch(e => ({ ...this.scan, errors:[String(e)] }));
       }
-      this.publish((await load()).tasks);
+      publish(await withReplies((await load()).tasks, true), this.scan);
     } catch (e) {
       console.log(`schedules: ${e}`);
     } finally {
@@ -53,6 +51,7 @@ export default class Clock {
   }
 
   async housekeep(tasks, now) {
+    for (const t of tasks) if (inFlight(t) && t.runs[0].receipt) await recover(t);
     const stale = t => t !== settle(t, now) || decide(t, now, null, 0).action === 'expire';
     if (!tasks.some(stale)) return;
     await change(list => list.map(t => {
@@ -61,16 +60,18 @@ export default class Clock {
     }));
   }
 
-  async step(t) {
+  async step(t, cx) {
     const now = Date.now();
-    if (decide(t, now, null, 0).action !== 'deliver') return;
-    const name = await nameOf(t.thread) ?? t.threadName ?? null;
+    const initial = decide(t, now, null, 0).action;
+    if (initial !== 'deliver' && initial !== 'skip') return;
+    const checkQueue = initial === 'deliver' && usesQueue(t);
+    const name = (checkQueue ? await nameOf(t.thread) : null) ?? t.threadName ?? null;
     if (name !== (t.threadName ?? null)) await update(t.id, x => ({ ...x, threadName: name }));
-    const agent = agentFor(t, liveCodex(), name);
-    const pending = await pendingFor(t.thread);
+    const agent = agentFor(t, liveAgents(), name);
+    const pending = checkQueue ? await pendingFor(t.thread) : 0;
     const { action, reason } = decide(t, now, agent, pending);
     const current = x => x.nextRunAt === t.nextRunAt && x.status === 'active';
-    if (action === 'deliver') await deliver(t.id);
+    if (action === 'deliver') await deliver(t.id,cx);
     else if (action === 'skip') {
       if (!await update(t.id, x => current(x) ? skip(x, now, reason) : null)) return;
       notify({ title: `Schedule skipped: ${t.name}`, body: reason, level: 'warning', ...(agent ? { action: { name: 'agent.focus', args: { terminal: agent.address } } } : {}) });
@@ -88,8 +89,8 @@ export default class Clock {
       let entry = null, error = null;
       try { entry = JSON.parse(await readTextFile(path)); } catch { error = 'It was not valid JSON'; }
       if (entry?.op === 'delete') {
-        await change(tasks => tasks.some(t => t.id === entry.id) ? tasks.filter(t => t.id !== entry.id) : null);
-        notify({ title: 'An agent deleted a schedule', body: String(entry.id), level: 'info' });
+        const removed = await removeTask(entry.id);
+        notify({ title: removed ? 'An agent deleted a schedule' : 'Schedule missing or still running', body: String(entry.id), level: removed ? 'info' : 'warning' });
       } else {
         error = error ?? taskError(entry, now);
         if (error) notify({ title: 'A schedule from an agent was refused', body: `${name}: ${error}`, level: 'error' });
@@ -107,14 +108,6 @@ export default class Clock {
       }
       await exec('rm', ['-f', path]);
     }
-  }
-
-  // What the sidebar's Schedules row shows. Setting it redraws every mod, so only when it changed.
-  publish(tasks) {
-    const count = buildRows(tasks, this.scan, Date.now()).filter(r => r.state === 'active').length;
-    const attention = tasks.some(t => t.runs?.[0]?.result === 'failed' || t.pausedBy === 'failures');
-    const old = shared(SUMMARY);
-    if (old?.count !== count || old?.attention !== attention) setShared(SUMMARY, { count, attention });
   }
 
 }

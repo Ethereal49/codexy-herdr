@@ -1,6 +1,6 @@
 # Codexy Herdr
 
-Pick up a Codex, Claude Code, AGY or Pi session from the sidebar. See which agents need you, preview their work and schedule a follow-up in the same Codex thread.
+Pick up a Codex, Claude Code, AGY or Pi session from the sidebar. Schedule a follow-up in that conversation or start a new one each time.
 
 ![The project tree with open and saved sessions, and Home with eight demo agents](preview.png)
 
@@ -43,7 +43,7 @@ If Herdr cannot match a conversation, choose **Cancel** to keep it open. Closing
 - **Organize.** Add projects, sections and machines from **Herdr ⌄**. Expand a project without changing tabs. **Show more** doubles the initial five rows. Folding resets the limit.
 - **Reorder.** Drag a project or session to the line above or below another row. Drop on a section heading to put it first. To return a session to its project, drop it in the center of the highlighted project heading. The terminal stays in its original folder. Dragging tabs changes only the tab strip.
 - **Find work.** Press **Option+Cmd+U** for **Activity**. Priority groups approvals, unread results and pins. Within each date group, running sessions come first. Expand a parent for its sub-agents. **Shift+Cmd+U** toggles unread on the active session. A normal visit clears the marker.
-- **Navigate.** **Cmd+B** toggles a compact rail of open agents. Click a folder to browse at full width. **Ctrl+Cmd+[** and **Ctrl+Cmd+]** or mouse back and forward revisit panes, Home and PR Inbox, skipping closed panes. **Cmd+[** and **Cmd+]** still cycle through agents.
+- **Navigate.** **Cmd+B** toggles a compact rail of open agents. Click a folder to browse at full width. **Ctrl+Cmd+[** and **Ctrl+Cmd+]** or mouse back and forward revisit panes, Home, PR Inbox and Schedules, skipping closed panes. **Cmd+[** and **Cmd+]** still cycle through agents.
 
 ### Resume the right conversation
 
@@ -69,13 +69,24 @@ Select a PR for reviews, checks and discussion. Expand patches in **Changes**. O
 
 ## Schedule a follow-up
 
-Use a Codex CLI with `codex queue --thread … --resume`. Open **Schedules** (**Cmd+Shift+S**), choose **New** and select a running Codex session. Or ask Codex to use `codexy-schedule` in that thread.
+Open **Schedules** (**Shift+Cmd+S**). The sidebar shows the active count. Click the orange count for **Needs attention**. A task counts once even if it has several problems. Search by title, instructions, session ID or folder. Filter by status, agent or source.
 
-**Keep Herdr open on this layout.** The clock checks every 30 seconds. It combines missed runs, waits for busy threads or pending messages, and skips a turn awaiting approval. New tasks run unattended with the session’s permissions, at least five minutes apart. They expire after seven days unless resumed.
+1. Choose **New schedule** and select Codex, Claude Code, Antigravity or Pi. Install and sign in to the corresponding CLI first.
+2. Choose **Continue session** and check the ID, or **New each run** and pick a working folder. Set a model and effort supported by that CLI, or keep its defaults.
+3. Enter the instructions and a local schedule, such as `30m` or `0 9 * * 1-5`. Runs must be at least five minutes apart. Check the next run before saving.
 
-**Queued** means Codex accepted the message. If Codex cannot resume a closed session, open the session from the notification. Do not queue the same message again.
+**Keep Herdr open on this layout.** You can leave the Schedules page. The clock checks every 30 seconds. New Herdr tasks expire after seven days. **Resume** renews them from now. Three consecutive failures pause a task.
 
-For a local Codex App heartbeat, **Run in Herdr** pauses the original. Check the next run before saving. Unchanged intervals keep their next turn. Fixed times and changed rules use Herdr’s clock. **Back to Codex** returns the original rule and keeps the active or paused state. Account-managed tasks and Claude schedules are read-only. Claude cloud routines are not listed.
+- **Continue in Codex** uses `codex queue --thread … --resume` and the thread’s model and effort. Herdr waits for busy threads or pending messages and skips a turn awaiting approval. The optional `codexy-schedule` skill only schedules this kind of follow-up.
+- **Close the original Claude Code, AGY or Pi session before the run.** Herdr checks the saved ID, folder and reported owners. An external client may not report that a session is open. These runs and all new sessions use a noninteractive CLI with a nine-minute timeout. Herdr never types into the terminal.
+- **When a run is missed**, Herdr considers only the latest missed turn. New schedules created on the page default to a one-hour window. Older schedules keep their existing policy. **Skip missed turns** allows one minute for the clock to notice an on-time run.
+- **Precheck** runs an optional local command in the working folder. For example, `test -f ready.txt` allows the run only if the file exists. Herdr passes arguments directly, without a shell. A nonzero exit or a 15-second timeout skips the turn. **Run now · skip check** bypasses the precheck.
+
+### Check a run
+
+Select a schedule. **Overview** shows the target, timing and any issue. **Runs** shows the planned and actual times, status, target and available output. **Queued** means Codex accepted the message. If resume failed, open the thread from the notification instead of sending again. Herdr reports a reply only when it can match the heartbeat to that turn. A timestamp alone gives **Unknown**, not success.
+
+For a local Codex App heartbeat, **Run in Herdr** pauses the original. Unchanged intervals keep their next turn. Fixed times and changed rules use Herdr’s clock. These tasks have no seven-day limit. **Back to Codex** restores the original rule and keeps the active or paused state. Account-managed tasks and external Claude schedules are read-only. Claude cloud routines are not listed.
 
 ## Upgrade or roll back
 
@@ -92,6 +103,8 @@ To uninstall, first return tasks marked **Herdr, from Codex app**. Otherwise, th
 The mods run local commands with normal permissions. PR Inbox uses read-only GitHub requests. The sidebar reads local agent stores and Herdr’s terminal registry. The first prompt can become the title of an unnamed Claude or Pi conversation. The local index, corrected titles and recovery records stay in Herdr’s app home. They exclude registry tokens, preview transcripts and drafts.
 
 Home keeps call metadata in memory, not tool arguments or results. Files releases temporary Quick Look thumbnails when you leave a preview. A later request clears leftovers older than a day under `data/codexy-files/`.
+
+Schedules run unattended with your CLI permissions and can use paid quota. Use only trusted prechecks. Herdr stores instructions, settings and the last 20 runs per local task in `codexy-schedules/tasks.json`. Private files in `codexy-schedules/runs/` hold CLI receipts, including up to 16,000 characters of the final answer. Queued Codex replies are read from the latest 4 MiB of the thread, not copied into the task file.
 
 Explicit Codex App task actions can write its local files and database. They depend on internal formats. The original controls were tested with Codex App `26.1103.41825`. Check a disposable task after an App update before relying on handoff.
 

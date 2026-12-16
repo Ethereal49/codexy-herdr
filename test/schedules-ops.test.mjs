@@ -277,3 +277,9 @@ test('an accepted queue message stays a success if only the run timestamp fails'
   assert.equal(response.ok?.via,'queue');
   assert.match(response.ok.warning,/record/i);
 });
+
+test('a heartbeat with a name instead of a thread ID never reaches the queue', t=>{
+  const f=fixture(t,{file:toml().replace(THREAD,'same-title')});
+  assert.match(f.ops('run','t1').error,/thread ID/);
+  assert(!existsSync(join(f.home,'codex-args')));
+});

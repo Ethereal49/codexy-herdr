@@ -7,7 +7,11 @@ export function threadName(title) {
   return cut > 0 ? clean.slice(0, cut).trim() : '';
 }
 
-export const isCodex = a => String(a?.app ?? a?.program?.key ?? '').toLowerCase() === 'codex';
+export function agentKind(a) {
+  const app = String(a?.app ?? a?.program?.key ?? '').toLowerCase();
+  return app === 'claude-code' ? 'claude' : app === 'antigravity' ? 'agy' : app;
+}
+const isCodex = a => agentKind(a) === 'codex';
 
 // A missing binding means an older sidebar. A null ID means it checked and couldn't verify this terminal.
 export function sessionChoices(agents, index) {
@@ -20,6 +24,8 @@ export function sessionChoices(agents, index) {
 }
 
 export function agentFor(task, agents, name = task.threadName) {
+  if (task.sessionMode === 'new') return null;
+  if (task.agent && task.agent !== 'codex') return agents.find(a => agentKind(a) === task.agent && a.sid && a.sid === task.thread) ?? null;
   const codex = agents.filter(isCodex);
   const exact = task.thread ? codex.filter(a => a.sid === task.thread) : [];
   const legacy = codex.filter(a => a.sid === undefined);

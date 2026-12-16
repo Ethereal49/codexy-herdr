@@ -36,7 +36,9 @@ Use a disposable user profile. Set separate `HOME`, `HERDR_APP_HOME`, `HC_SESSIO
 
 - **Sessions.** Use the [recipe checks](RECIPE.md#done-when) for import, same-title threads, switches, tab visibility, section moves, close and reopen. Restart only the disposable core and window. Check the actual ID, directory and editor contents for each agent.
 - **Workspace.** Check Home, the compact rail, Activity, back/forward, preview and unread markers. Read a sample PR and its patch. Open a text file, a table and a local thumbnail.
-- **Schedules.** Send one skill request to a disposable thread. Inspect the queue and the receiving thread separately. If resume fails, verify the warning without a second send. On a disposable local heartbeat, check **Run in Herdr → Back to Codex** against both TOML and SQLite. Only one clock can own the task at a time.
+- **Schedules page.** Open it from the sidebar and with **Shift+Cmd+S**. Check narrow and wide layouts, search, status, agent and source filters. Click the orange count. Check that the filtered list has one row per affected task. Check **Overview** and **Runs** for times, targets and output. A timestamp alone must not imply success.
+- **Delivery.** Use disposable sessions and recording CLI substitutes for Codex, Claude Code, AGY and Pi. Check both destinations, exact IDs, folders, model and effort. Verify the precheck pass, nonzero exit, timeout and manual bypass. Test catch-up inside and outside its window. Restart after a claim. Verify receipt recovery, no duplicate delivery, no terminal input and no transcript in the task file.
+- **Codex ownership.** Send one skill request to a disposable thread. Inspect the queue and the receiving thread separately. If resume fails, verify the warning without a second send. On a disposable local heartbeat, check **Run in Herdr → Back to Codex** against both TOML and SQLite. Only one clock can own the task at a time.
 
 Record what used fixtures and what ran against installed software. A fixed local response tests delivery, not a hosted model. A test database does not establish compatibility with a new Codex App build.
 

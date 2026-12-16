@@ -14,7 +14,7 @@ function world({ overlay = undefined, list = [], scan = {}, index = {}, codexRes
       if (key in target) return target[key];
       return (...args) => {
         if (key === 'when') { if (args[0]) args[1](proxy); }
-        else if (key === 'child') data.items.push(args[0]);
+        else if (['child','trigger','content'].includes(key)) data.items.push(args[0]);
         else if (key === 'children') data.items.push(...args[0]);
         else data.attrs[key] = args.length === 1 ? args[0] : args;
         return proxy;
@@ -26,8 +26,10 @@ function world({ overlay = undefined, list = [], scan = {}, index = {}, codexRes
   w.exec = async (cmd, args) => {
     w.execs.push([cmd, ...args]);
     if (cmd === 'python3' && args[1].endsWith('codex_ops.py')) return w.onOp?.(args[2]) ?? w.opResult;
+    if (cmd === 'python3' && args[1].endsWith('importer.py')) return {code:0,stdout:JSON.stringify(w.projects ?? {sessions:[],running:{}})};
+    if (cmd === 'python3' && args[1].endsWith('runner.py')) return {code:0,stdout:JSON.stringify(await w.runner(...args.slice(2)))};
     if (cmd === 'python3') {
-      if (args[2] === 'all') return { code: 0, stdout: JSON.stringify(w.scan), stderr: '' };
+      if (args[2] === 'all') return w.scanError ? {code:1,stderr:w.scanError} : { code: 0, stdout: JSON.stringify(w.scan), stderr: '' };
       if (args[2] === 'threads') return { code: 0, stdout: JSON.stringify(w.index), stderr: '' };
       if (args[2] === 'thread') return { code: 0, stdout: JSON.stringify({ name: w.threadNames?.[args[3]] ?? null }), stderr: '' };
       if (args[2] === 'pending' && w.queueError) return { code: 1, stderr: 'queue is busy' };
@@ -48,6 +50,8 @@ function world({ overlay = undefined, list = [], scan = {}, index = {}, codexRes
     View: class {}, div: () => element('div'), svg: p => element(p), image: p => element(p), v_flex: () => element('column'), h_flex: () => element('row'),
     InputState: { new: o => state(o?.value) }, TextareaState: { new: o => state(o?.value) }, Input: { new: () => element('input') }, Textarea: { new: () => element('textarea') },
     checking: () => !!w.checking, terminals: () => w.terms ?? [],
+    layout: () => w.layout, settings: () => ({zoom:1}), pickFolder:async()=>w.folder,
+    Popover:{new:id=>element('popover').id(id)}, ScrollHandle:{new:()=>({scroll_to_item(){}})},
     agents: () => w.list, panes: () => w.list.map(a => ({ terminal: a.address, cwd: '/repo' })), exec: w.exec,
     readTextFile: async p => w.files.get(p) ?? null,
     writeTextFile: async (p, text, expected) => {
@@ -57,7 +61,7 @@ function world({ overlay = undefined, list = [], scan = {}, index = {}, codexRes
       w.files.set(p, text);
       return null;
     },
-    appHome: () => '/app', theme: () => new Proxy({}, { get: () => '#aabbcc' }), run: (...a) => w.runs.push(a), props: () => (w.overlay === undefined ? {} : { overlay: w.overlay }),
+    appHome: () => '/app', theme: () => new Proxy({}, { get: () => '#aabbcc' }), run: (...a) => w.runs.push(a), props: () => w.props ?? (w.overlay === undefined ? {} : { overlay: w.overlay }),
     closeOverlay: id => w.closed.push(id), notify: n => w.notes.push(n),
     shared: k => w.shared.get(k), setShared: (k, v) => { w.sets++; w.shared.set(k, v); },
   };
@@ -71,7 +75,7 @@ function world({ overlay = undefined, list = [], scan = {}, index = {}, codexRes
     root.init({}, cx);
     const view = root.page;
     const settle = async () => { while (jobs.length) await jobs.shift(); };
-    return { view, cx, settle, render: () => root.render() };
+    return { view, cx, settle, render: () => root.render(cx) };
   };
   return w;
 }
@@ -86,8 +90,9 @@ async function click(harness, id) {
   await harness.settle();
 }
 const dueTask = (over = {}) => {
-  const t = newTask({ name: 'Probe', thread: THREAD, prompt: 'check', schedule: '10m', terminal: 't9', threadName: 'Fix', ...over }, Date.now() - 3600000, 'task1');
-  return { ...t, nextRunAt: Date.now() - 1000, ...over };
+  const nextRunAt = Date.now() - 1000;
+  const t = newTask({ name: 'Probe', thread: THREAD, prompt: 'check', schedule: '10m', terminal: 't9', threadName: 'Fix', ...over }, nextRunAt - 3600000, 'task1');
+  return { ...t, nextRunAt, ...over };
 };
 
 const panel = async (opts = {}) => {

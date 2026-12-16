@@ -42,7 +42,7 @@ export default class Navigation {
       const visit = this.visits[i];
       const here = this.visits[this.cursor];
       if (here.page === visit.page && here.pane === visit.pane && here.terminal === visit.terminal) continue;
-      if (visit.page !== 'work-body') return { ...visit, i, title: visit.page === 'home' ? 'Home' : 'PR Inbox' };
+      if (visit.page !== 'work-body') return { ...visit, i, title: {home:'Home','pr-inbox':'PR Inbox','schedules-page':'Schedules'}[visit.page] };
       const pane = ps.find(p => p.pane === visit.pane && p.terminal === visit.terminal);
       if (!pane) continue;
       const tab = tabs.find(tab => tab.id === pane.tab);

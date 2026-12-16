@@ -1,7 +1,7 @@
 import { svg } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
 import { focused, theme, run, shared, setShared, layout } from 'herdr';
-import { MOD } from '../profile.mjs';
+import { MOD, SCHEDULES } from '../profile.mjs';
 import { config, save } from '../preferences.js';
 
 const desk = () => layout()?.children?.find(n => n.id === 'work')?.children?.find(n => n.id === 'desk');
@@ -9,6 +9,12 @@ export const deskPage = () => desk()?.active ?? 'work-body';
 export const onHome = () => deskPage() === 'home';
 export function openInbox() {
   run('layout.select', { stack:'desk', child:'pr-inbox' });
+}
+export function openSchedules(status = 'all') {
+  setShared(SCHEDULES + '.open', status);
+  if (desk()?.children?.some(n => n.id === 'schedules-page'))
+    run('layout.select', {stack:'desk', child:'schedules-page'});
+  else run('mod.open', {name:SCHEDULES});
 }
 export function leaveHome() {
   if (deskPage() !== 'work-body') run('layout.select', { stack: 'desk', child: 'work-body' });

@@ -22,11 +22,15 @@ def transcript(sid):
     return files.pop() if len(files) == 1 else None
 
 
-def transcript_cwd(sid):
+def transcript_cwd(sid, *, verify=False):
     path = transcript(sid)
     if path:
         with open(path, 'rb') as f:
             for record in records(f.read(TAIL)):
+                if verify and not record.get('sessionId'):
+                    continue
+                if verify and (record['sessionId'] != sid or record.get('isSidechain')):
+                    return None
                 if isinstance(record.get('cwd'), str):
                     return record['cwd']
 

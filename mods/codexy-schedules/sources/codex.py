@@ -37,7 +37,7 @@ def thread_index():
     return names, updated
 
 
-def codex_runs(errors):
+def codex_tasks(errors):
     if not os.path.exists(DB):
         return {}
     try:
@@ -48,10 +48,37 @@ def codex_runs(errors):
     return {r["id"]: r for r in found}
 
 
+def run_history(errors):
+    history = {}
+    if not os.path.exists(DB):
+        return history
+    try:
+        if not rows(DB, "pragma table_info(automation_runs)"):
+            return history
+        runs = rows(DB, """
+            select automation_id, thread_id, status, created_at, substr(inbox_summary,1,2000) as summary
+            from (select automation_id, thread_id, status, created_at, inbox_summary,
+                  row_number() over (partition by automation_id order by created_at desc) as n
+                  from automation_runs)
+            where n <= 20 order by created_at desc""")
+    except sqlite3.Error as e:
+        errors.append(f"Codex run history: {e}")
+        return history
+    states = {"SUCCEEDED": "completed", "COMPLETED": "completed", "FAILED": "failed", "ERROR": "failed",
+              "RUNNING": "running", "IN_PROGRESS": "running", "QUEUED": "queued", "SKIPPED": "skipped"}
+    for r in runs:
+        status = r["status"] or ""
+        history.setdefault(r["automation_id"], []).append({
+            "at": r["created_at"], "sessionId": r["thread_id"], "result": states.get(status.upper(), "unknown"),
+            "detail": status, "output": r["summary"],
+        })
+    return history
+
+
 def codex_automations(errors, names):
     """By the app's rule: a folder with an automation.toml is a task, and a database row with no file
     does nothing. The row says only when it last ran and runs next, unless it's held by an account."""
-    runs, found = codex_runs(errors), []
+    runs, found = codex_tasks(errors), []
     for task in sorted(os.listdir(ROOT)) if os.path.isdir(ROOT) else []:
         try:
             with open(os.path.join(ROOT, task, "automation.toml"), encoding="utf-8", newline="") as f:
@@ -61,6 +88,7 @@ def codex_automations(errors, names):
         data, broken = parse_toml(text)
         if data is None:
             errors.append(f"Codex automation {task}: its file can't be read")
+            found.append({"id": task, "name": task, "broken": True, "unreadable": True})
             continue
         status = "PAUSED" if data.get("status") == "DISABLED" else data.get("status")
         if status == "DELETED":
@@ -81,6 +109,9 @@ def codex_automations(errors, names):
                 cwds = []
             found.append({**{k: run[k] for k in ("id", "name", "prompt", "status", "kind", "rrule", "target_thread_id", "notification_policy", "next_run_at", "last_run_at")},
                           "hosted": True, "synced": True, "cwds": cwds, "thread_name": names.get(run["target_thread_id"])})
+    history = run_history(errors)
+    for a in found:
+        a["runs"] = history.get(a["id"], [])
     return found
 
 
