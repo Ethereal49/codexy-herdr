@@ -13,7 +13,8 @@ test('Close keeps the conversation in its project or selected section', async ()
   cfg.sections.push({id:'desk',name:'Desk'},{id:'later',name:'Later'});
   cfg.membership.a = 'desk';
   cfg.filed = {other:'later'};
-  cfg.picks = {projects:{},sessions:{other:true, left:true}};
+  cfg.picks = {projects:{'/elsewhere':true},sessions:{other:true, left:true}};
+  cfg.places = {'/elsewhere':'later'};
   state.set(KEY,cfg);
   const saved = (id,kind,project=folder) => ({id,kind,cwd:folder,project,title:'Saved '+id,at:100});
   const index = {projects:[{folder,name:'Repo'},{folder:'/elsewhere',name:'Other'}],sections:[],links:{},
@@ -50,22 +51,32 @@ test('Close keeps the conversation in its project or selected section', async ()
   assert.equal(presence(first),undefined,'closed history is not marked open');
   assert(byId(flat(byId(draw(),'project-block:/repo')),'history-first'));
   assert(!read().picks.sessions.unrelated,'no folder-wide import');
-  side.pointer.placeSession({kind:'tab',id:'pair'},'later',['other','pair']);draw();
+  const later = () => byId(draw(),'section-block-later').items.slice(1).map(n=>n.attrs.id);
+  const moveBefore = (from,to) => {
+    const nodes=draw();
+    byId(nodes,from).attrs.on_left_down[1]({},cx);
+    byId(nodes,to).attrs.on_mouse_move({local_position:{y:4},bounds:{height:32}},cx);
+    byId(nodes,'project-list').attrs.on_mouse_up[1]({},cx);
+  };
+  moveBefore('session-pair','project-block:/elsewhere');
+  moveBefore('history-other','session-block-pair');
+  assert.deepEqual(later(),['history-other','session-block-pair','project-block:/elsewhere']);
   assert(!read().picks.sessions.right,'before native confirmation nothing new is selected');
   close('pair');
-  assert.deepEqual(section('later').filter(n=>n?.attrs?.id?.startsWith('history-')).map(n=>n.attrs.id),
-    ['history-other','history-left','history-right'],'the split tab gives its section and position to both conversations');
+  const kept = ['history-other','history-left','history-right','project-block:/elsewhere'];
+  assert.deepEqual(later(),kept,'both conversations take the split tab’s position before the project');
   assert(!read().filedTabs.pair);
-  assert.deepEqual(read().order.sessions,['other','left','right']);
   side=mount();
-  assert(byId(section('later'),'history-right'),'reloading the sidebar preserves the new section');
+  assert.deepEqual(later(),kept,'reloading the sidebar preserves the new section and position');
   const k={address:'t6',name:'right',state:'live',argv:['agy','--conversation','right'],labels:{[KEY]:'right'}};
   ui.terms.push(k);sp[0].tabs.push({id:'reopened',panes:1});
   ps.push({tab:'reopened',terminal:'t6',pane:'p6',cwd:folder});
   ui.list.push(agentOf('t6','p6','reopened','idle','Right',{name:'AGY',agent:true}));
   assert.equal(presence(byId(section('later'),'history-right')),'Open in Herdr');
+  assert.deepEqual(later(),kept,'reopening a saved conversation keeps it before the project');
   assert.equal(draw().filter(n=>n?.attrs?.id==='history-right').length,1);
   close('reopened');
+  assert.deepEqual(later(),kept);
   assert.equal(presence(byId(section('later'),'history-right')),undefined,'closing again leaves one saved row');
   const latest={...index, running:{last:[5]}};
   ui.execStub=async ()=>({code:0,stdout:JSON.stringify(latest)});

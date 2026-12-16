@@ -558,6 +558,57 @@ test('Reorder and file projects, sections and sessions', () => {
   sp.pop();
 });
 
+test('A section mixes projects, live tabs and saved conversations in one drag order', () => {
+  const { ui, cx, state, sp, fullList, screen, flat, byId, fired } = workspace();
+  ui.list = fullList();
+  sp.push({id:'b',name:'Project B',folder:'/b',tabs:[]});
+  const a = 'project-block:a', b = 'project-block:b', closed = 'project-block:/saved';
+  const tab = 'session-block-tab', note = 'history-note';
+  const order = {projects:['b','a','/saved'], sessions:['note','tab']};
+  state.set(KEY,{...state.get(KEY), order, filedTabs:{tab:'projects'}, filed:{note:'projects'},
+    picks:{projects:{'/saved':true},sessions:{note:true}}});
+  let side = screen();
+  side.sessions.setIndex({projects:[{folder:'/saved',name:'Saved'}],running:{},links:{},
+    sessions:[{id:'note',kind:'codex',title:'Notes',cwd:'/saved',project:'/saved',at:10}]});
+  const draw = () => flat(side.render(cx));
+  const rows = () => byId(draw(),'section-block-projects').items.slice(1).map(n=>n.attrs.id);
+  const drag = (from,to,y,height=30) => {
+    const nodes = draw();
+    byId(nodes,from).attrs.on_left_down[1]({position:{x:10,y:300}},cx);
+    const event = {position:{x:30,y:100+y},local_position:{x:30,y},bounds:{height,width:300},pressed_button:'left'};
+    byId(nodes,to).attrs.on_mouse_move(event,cx);
+    const target = byId(draw(),to);
+    byId(nodes,'project-list').attrs.on_mouse_up[1]({},cx);
+    return target;
+  };
+  assert.deepEqual(rows(),[b,a,closed,note,tab],'keep both existing orders before the first drag');
+  const top = drag('ag-t1',a,4,180);
+  assert.deepEqual(rows(),[b,tab,a,closed,note],'a session can sit above its own project');
+  assert(top.items.some(n=>n.attrs?.absolute!==undefined && n.attrs.top===0));
+  assert.deepEqual(fired('order').at(-1)[1],['t1','t3','t4'],'agent.next follows the section');
+  const bottom = drag(note,a,28,180);
+  assert.deepEqual(rows(),[b,tab,a,note,closed],'a drop below the header clears all its children');
+  assert(bottom.items.some(n=>n.attrs?.bottom===0));
+  assert.equal(fired('space.move').length,0);
+  drag('project-a',tab,4);
+  assert.deepEqual(rows(),[b,a,tab,note,closed]);
+  assert.deepEqual(fired('order').at(-1)[1],['t3','t4','t1']);
+  drag('closed:/saved',note,4);
+  assert.deepEqual(rows(),[b,a,tab,closed,note]);
+  drag('project-b',note,26);
+  assert.deepEqual(rows(),[a,tab,closed,note,b]);
+  assert.deepEqual(fired('space.move').at(-1)[1],{id:'b',index:2},'only open projects count as native neighbors');
+  side = screen();
+  assert.deepEqual(rows(),[a,tab,closed,note,b],'a new sidebar reads the same order');
+  drag('ag-t1','section-projects',10);
+  assert.deepEqual(rows(),[tab,a,closed,note,b],'the section heading means first, before projects too');
+  drag('ag-t1',a,16,180);
+  assert.deepEqual(rows(),[a,closed,note,b],'the center puts the session back inside its own project');
+  assert(byId(flat(byId(draw(),a)),'ag-t1'));
+  assert.equal(fired('tab.move').length,0);
+  assert.equal(fired('overlay').length,0);
+});
+
 test('Compact rail, commands and sidebar width', () => {
   const { ui, cx, state, ps, fullList, screen, flat, byId, presence, fired, view } = workspace();
   ui.list = fullList();
