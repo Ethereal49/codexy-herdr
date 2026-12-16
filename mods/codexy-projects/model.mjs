@@ -80,6 +80,8 @@ export function placeOf(config, folder) {
 }
 
 // What drags leave behind. Only order within a list counts, so one flat list holds them all.
+// Keep existing project keys. Only sessions need a prefix in the section order.
+export const sessionSlot = id => 'session:' + id;
 export function inOrder(items, order = [], keyOf = x => x) {
   const rank = new Map(order.map((key, n) => [key, n]));
   const at = x => rank.get(keyOf(x)) ?? order.length;

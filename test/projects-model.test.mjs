@@ -130,8 +130,8 @@ test('Activity groups by local day with running agents first', () => {
   const agents = [agent('p','one','working',{pinned:true,since:now}), agent('d','one','done',{since:yesterday}),
     agent('w','two','working',{since:now-100}), agent('b','three','idle',{since:yesterday})];
   const terminals = [{address:'k',parent:'b',state:'live',status:'blocked'}];
-  const feed = withHistory(arrange({ config, rows, agents, terminals }),
-    { config, index, rows, folderOf:w=>'/'+w.id, inHerdr:id=>id==='live' });
+  const feed = arrange({ config, rows, agents, terminals },
+    { index, folderOf:w=>'/'+w.id, inHerdr:id=>id==='live' });
   const groups = activityGroups(feed,{now,ps:[],terminals});
   assert.deepEqual(groups.map(g=>[g.label,...g.items.map(i=>i.entry?.a.address || i.past.id)]),[
     ['Priority','b','d','p','pinned'],['Today','w','midnight'],['Yesterday','last'],['Earlier','old']
@@ -178,8 +178,8 @@ test('Launch dedicated resume terminals and protect interactive prompts', () => 
   const config = {...defaults(),picks:{projects:{'/some folder':true},sessions:{[id]:true}},filed:{[id]:'projects'}};
   const rows = [{w:{id:'space',name:'Example',tabs:[{id:'tab',name:session.title,named:true}]}}];
   const index = {projects:[{folder:session.cwd,name:"Example"}],sessions:[{...session,project:session.cwd,at:10}]};
-  const view = live => withHistory(arrange({config,rows:live ? rows : [],agents:live ? [a] : [],terminals:[k]}),
-    {config,index,rows:live ? rows : [],folderOf:()=>session.cwd,inHerdr:()=>live,bound:live ? {t1:id} : {}});
+  const view = live => arrange({config,rows:live ? rows : [],agents:live ? [a] : [],terminals:[k]},
+    {index,folderOf:()=>session.cwd,inHerdr:()=>live,bound:live ? {t1:id} : {}});
   assert.deepEqual(pickerLevels(filterPicker(pickerGroups({...index,sections:[]}), 'AGY')).sessions,[id]);
   const open = view(true);
   assert.equal(open.sections[0].projects[0].sessions.length,0,'the managed terminal never adds a second row');
@@ -188,6 +188,18 @@ test('Launch dedicated resume terminals and protect interactive prompts', () => 
   const rowsInActivity = activityGroups(open,{now:Date.now(),ps:[],terminals:[{...k,turn:0}]}).flatMap(g=>g.items);
   assert.equal(rowsInActivity.length,1);
   assert.equal(rowsInActivity[0].at,10,'browsing without sending does not bump activity');
+});
+
+test('Live agents stay reachable when their saved project is archived or no longer listed', () => {
+  const config = {...defaults(),picks:{projects:{'/old':true},sessions:{saved:true}},archived:{projects:{'/old':true}}};
+  const rows = [row('a',[tabOf('tab')],0)], agents = [agent('t1','tab','working',{since:1000})];
+  for (const projects of [[{folder:'/old'}],[]]) {
+    const index = {projects,sessions:[{id:'saved',project:'/old',at:1}]};
+    const tree = arrange({config,rows,agents,terminals:[]},{index,folderOf:()=>'/a',bound:{t1:'saved'}});
+    assert.deepEqual(tree.order,['t1']);
+    const feed = activityGroups(tree,{now:2000,ps:[],terminals:[]});
+    assert.deepEqual(feed.flatMap(g=>g.items.map(i=>i.entry?.a.address)),['t1']);
+  }
 });
 
 test('Merge and filter the import, place history, archive and resolve live owners', () => {
@@ -292,7 +304,7 @@ test('Merge and filter the import, place history, archive and resolve live owner
 
   const folders = { app:'/link/app', wt:'/real/app/.worktrees/x' };
   const open = [{ w:{ id:'wt', tabs:[] }, tree:'└─', i:0 }, { w:{ id:'app', tabs:[] }, tree:null, i:1 }];
-  const history = (config, inHerdr) => withHistory(arrange({ config, rows:open, agents:[], terminals:[] }), { config, index, rows:open, folderOf:s => folders[s.id], inHerdr });
+  const history = (config, inHerdr) => arrange({ config, rows:open, agents:[], terminals:[] }, { index, folderOf:s => folders[s.id], inHerdr });
   const treeNow = history(merged);
   const sectionNamed = (tree, name) => tree.sections.find(e => e.section.name === name);
   const contest = sectionNamed(treeNow, '比赛');
@@ -477,7 +489,7 @@ test('Closing a CLI-only tab retains the chosen project and section', () => {
   const session={id:'local',title:'Before',cwd:folder,kind:'codex',at:1,section:'source',project:null};
   const index={projects:[],sessions:[session,{...session,id:'other'}]};
   const closed={tab,space,folder,section:'projects',ids:['local'],at:42};
-  const tree=()=>withHistory(arrange({config,rows:[],agents:[],terminals:[]}),{config,index,rows:[]});
+  const tree=()=>arrange({config,rows:[],agents:[],terminals:[]},{index});
   assert(keepClosed(config,index,closed));
   assert.deepEqual(config.order.projects,['earlier',folder]);
   const home=tree().sections[0].closed[0];
@@ -489,9 +501,11 @@ test('Closing a CLI-only tab retains the chosen project and section', () => {
   assert.equal(projectFeed([],[{id:'newer',at:20},saved],{},1).rows[0].key,'local','retain the live row’s recency when paginating');
   assert.equal(openSession(saved,{config,index,homes:new Map()}).adding[folder],'projects');
   assert.equal(homesOf([{w:{id:space}}],index,()=>folder,config).get(folder),space,'opening the project absorbs its history');
-  const filed={...defaults(),filedTabs:{tab:'projects'},folded:{projects:true}};
+  const filed={...defaults(),filedTabs:{tab:'projects'},folded:{projects:true},order:{projects:[space,'session:tab']}};
   assert(keepClosed(filed,index,closed));
   assert.deepEqual(filed.picks.projects,{},'a filed tab needs no empty closed project');
+  const mixed=arrange({config:filed,rows:[row(space,[],0)],agents:[],terminals:[]},{index,folderOf:()=>folder});
+  assert.deepEqual(mixed.items.get('projects').map(i=>i.key),[folder,'session:local'],'a CLI project keeps its place above its saved session');
   assert(filed.folded.projects);
   assert.equal(clearImport(filed).kept,undefined);
   assert.equal(keepClosed({...defaults(),archived:{sessions:{local:true}}},index,closed),false,'never unarchive on native close');

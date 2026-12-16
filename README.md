@@ -40,7 +40,8 @@ A **green dot** on the tool icon means open in Herdr, even if the agent is idle.
 
 If Herdr cannot match a conversation, choose **Cancel** to keep it open. Closing the last tab also requires confirmation. Plain shells and remote terminals have no local history row.
 
-- **Organize.** Add projects, sections and machines from **Herdr ⌄**. Expand a project without changing tabs. **Show more** doubles the initial five rows. Folding resets the limit. Drag to reorder or drop a session on a section to move the row without moving its directory. Reordering tabs affects only the tab strip.
+- **Organize.** Add projects, sections and machines from **Herdr ⌄**. Expand a project without changing tabs. **Show more** doubles the initial five rows. Folding resets the limit.
+- **Reorder.** Drag a project or session to the line above or below another row. Drop on a section heading to put it first. To return a session to its project, drop it in the center of the highlighted project heading. The terminal stays in its original folder. Dragging tabs changes only the tab strip.
 - **Find work.** Press **Option+Cmd+U** for **Activity**. Priority groups approvals, unread results and pins. Within each date group, running sessions come first. Expand a parent for its sub-agents. **Shift+Cmd+U** toggles unread on the active session. A normal visit clears the marker.
 - **Navigate.** **Cmd+B** toggles a compact rail of open agents. Click a folder to browse at full width. **Ctrl+Cmd+[** and **Ctrl+Cmd+]** or mouse back and forward revisit panes, Home and PR Inbox, skipping closed panes. **Cmd+[** and **Cmd+]** still cycle through agents.
 

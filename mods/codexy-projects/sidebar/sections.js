@@ -2,13 +2,13 @@ import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
 import { spaces, run } from 'herdr';
 import { topStatus, moved, landingIndex } from '../model.mjs';
-import { looseItems } from './tree.mjs';
+import { HISTORY_FIRST } from './tree.mjs';
 import { openProject } from '../sessions/launch.mjs';
 import { config, save } from '../preferences.js';
 import { icon, stop, hoverable, toolButton, rollup } from '../widgets.js';
 import { popup, addProject, start } from '../dialogs/open.js';
 import { gitTail } from './navigator.js';
-import { looseRows, projectSessions, historyList } from './rows.js';
+import { sectionSession, projectSessions, historyList, moreRow } from './rows.js';
 
 // A project with no space yet: quiet until it's opened or a session in it is resumed.
 function closedRows(view, t, p, ctx, archived = false, section = null) {
@@ -43,9 +43,8 @@ export function archivedRows(view, t, archived, ctx) {
 }
 export function sectionRows(view, t, entry, first, ctx) {
   const { section, count, top } = entry, c = ctx.config, folded = c.folded[section.id], key = `section:${section.id}`;
-  const inSection = looseItems(entry, ctx.priority ? [] : c.order?.sessions), looseIds = inSection.map(i => i.key);
   const over = view.pointer.drop?.key === `head:${section.id}`;
-  const head = view.pointer.landsInSection(view.pointer.holds(hoverable(view.pointer, h_flex().id(`section-${section.id}`).h(28).mt(first ? 4 : 14).pl(8).pr(4).gap(5).rounded(7).items_center().cursor_pointer(), key), { kind: 'section', id: section.id, from: key, label: section.name }), section.id, looseIds, ctx)
+  const head = view.pointer.landsInSection(view.pointer.holds(hoverable(view.pointer, h_flex().id(`section-${section.id}`).h(28).mt(first ? 4 : 14).pl(8).pr(4).gap(5).rounded(7).items_center().cursor_pointer(), key), { kind: 'section', id: section.id, from: key, label: section.name }), section.id, ctx)
     .when(over, el => el.bg(t.selected))
     .on_click(() => { if (!view.pointer.suppressClick) view.toggle(section.id); })
     .child(div().min_w(0).truncate().text_size(12).font_medium().text_color(t.muted).child(section.name))
@@ -64,9 +63,16 @@ export function sectionRows(view, t, entry, first, ctx) {
     };
   }).children(rows)];
   if (folded) return block([head]);
-  const items = ctx.items.get(section.id), loose = looseRows(view, t, section.id, inSection, ctx);
-  if (!items.length && !loose.length) return block([head, view.pointer.landsInSection(div().id(`empty-${section.id}`).pl(8).py(6).text_size(12).text_color(t.dim), section.id, looseIds, ctx).child('No projects')]);
-  return block([head, ...items.map(item => projectBlock(view, t, item, section.id, ctx)), ...loose]);
+  const items = ctx.items.get(section.id);
+  if (!items.length) return block([head, view.pointer.landsInSection(div().id(`empty-${section.id}`).pl(8).py(6).text_size(12).text_color(t.dim), section.id, ctx).child('No projects')]);
+  const list = 'loose:' + section.id, shown = view.shownHistory[list] ?? HISTORY_FIRST;
+  let past = 0;
+  const rows = [head];
+  for (const item of items) {
+    if (item.past && !item.past.live && past++ >= shown) continue;
+    rows.push(item.group || item.closed ? projectBlock(view, t, item, section.id, ctx) : sectionSession(view, t, section.id, item, ctx));
+  }
+  return block([...rows, ...moreRow(view, t, list, 8, shown, past - shown)]);
 }
 // One place in a section's order: a closed project, or a checkout with its worktrees.
 function projectBlock(view, t, item, section, ctx) {
@@ -76,12 +82,10 @@ function projectBlock(view, t, item, section, ctx) {
   const rows = item.closed ? closedRows(view, t, item.closed, ctx, false, section)
     : hidden ? projectRows(view, t, lead, section, ctx, rolled(item.group), item.key)
     : item.group.flatMap(p => projectRows(view, t, p, section, ctx, rolled([p]), item.key));
-  return view.pointer.block(t, key, key, (held, after) => {
-    if (held.kind === 'history') return held.filed && held.project === item.key ? () => view.unfile('filed', held.id) : undefined;
-    if (held.kind === 'tab') return held.filed && item.group?.some(p => p.row.w.id === held.space) ? () => view.unfile('filedTabs', held.id) : undefined;
-    if (held.kind !== 'project') return undefined;
-    if (held.group === item.key) return held.key === item.key ? null : undefined;
-    return () => view.pointer.placeProject(held, section, item.key, after, ctx);
+  return view.pointer.block(t, key, key, (held, after) => view.pointer.sectionDrop(held, section, item.key, after, ctx), held => {
+    if (!held.filed) return;
+    if (held.kind === 'history' && held.project === item.key) return () => view.unfile('filed', held.id);
+    if (held.kind === 'tab' && item.group?.some(p => p.row.w.id === held.space)) return () => view.unfile('filedTabs', held.id);
   }).children(rows);
 }
 function projectRows(view, t, p, sectionId, ctx, rolled, group) {

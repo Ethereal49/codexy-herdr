@@ -372,6 +372,7 @@ test('Import and browse projects, open, resume, archive and file sessions', asyn
     const shown = tree.filter(n=>/^history-h\d$/.test(n?.attrs?.id ?? '')).map(n=>n.attrs.id);
     assert.deepEqual(shown.slice(0,3),['history-h1','history-h0','history-h2'],'and stay that way');
     // Out to a section, and back to their project.
+    const projectOrder = state.get(KEY).order.sessions;
     hold(tree,'history-h2');
     byId(tree,'section-projects').attrs.on_mouse_move(up,cx);
     drop(tree);
@@ -380,7 +381,7 @@ test('Import and browse projects, open, resume, archive and file sessions', asyn
     const looseHere = byId(tree,'history-h2');
     assert(looseHere,'it shows in the section');
     hold(tree,'history-h2');
-    byId(tree,'project-block:/real/repo').attrs.on_mouse_move(up,cx);
+    byId(tree,'project-block:/real/repo').attrs.on_mouse_move({...up,local_position:{y:16}},cx);
     drop(tree);
     assert.equal(state.get('codexy-projects').filed.h2,undefined,'dropped on its own project, it goes home');
     // Live sessions mix with a section's past ones.
@@ -389,7 +390,7 @@ test('Import and browse projects, open, resume, archive and file sessions', asyn
     byId(tree,'history-l1').attrs.on_mouse_move(up,cx);
     drop(tree);
     assert.equal(state.get('codexy-projects').filedTabs.tab,'codex-s','a live session joins them');
-    assert.deepEqual(state.get('codexy-projects').order.sessions.slice(-2),['tab','l1']);
+    assert.deepEqual(state.get(KEY).order.sessions,projectOrder,'filing does not rewrite project order');
     tree = flat(fresh.render(cx));
     const looseOrder = () => flat(byId(flat(fresh.render(cx)),'section-block-codex-s')).map(n=>n?.attrs?.id).filter(id=>id==='session-block-tab'||id==='history-l1');
     assert.deepEqual(looseOrder(),['session-block-tab','history-l1'],'above where it was dropped');
@@ -408,14 +409,16 @@ test('Import and browse projects, open, resume, archive and file sessions', asyn
     tree = flat(fresh.render(cx));
     hold(tree,'history-h0');
     byId(tree,'project-block:/real/closed').attrs.on_mouse_move(up,cx);
-    assert.equal(fresh.pointer.drop,null,'another project doesn\'t take it');
     drop(tree);
+    tree = flat(fresh.render(cx));
+    const direct = () => byId(flat(fresh.render(cx)),'section-block-codex-s').items.slice(1).map(n=>n.attrs.id);
+    assert.deepEqual(direct().slice(-3),['history-h0','project-block:/real/closed','history-l1'],'beside the closed project, not inside');
     // A section takes sessions among its own.
     hold(tree,'history-h0');
     byId(tree,'history-l1').attrs.on_mouse_move(up,cx);
     drop(tree);
     assert.equal(state.get('codexy-projects').filed.h0,'codex-s','dropped among a section\'s sessions, it joins them');
-    assert.deepEqual(state.get('codexy-projects').order.sessions.slice(-2),['h0','l1']);
+    assert.deepEqual(direct().slice(-2),['history-h0','history-l1']);
     state.set('codexy-projects',before);
   });
 

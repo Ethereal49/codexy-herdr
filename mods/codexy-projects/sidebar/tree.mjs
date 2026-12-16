@@ -1,4 +1,5 @@
-import { RANK, agentName, inOrder, kidStatus, projectSection, sessionLead, sessionName, subTree, topStatus } from '../model.mjs';
+import { RANK, agentName, inOrder, kidStatus, projectSection, sessionLead, sessionName, sessionSlot, subTree, topStatus } from '../model.mjs';
+import { withHistory } from '../sessions/history.mjs';
 
 const STATUS = Object.fromEntries(Object.entries(RANK).map(([name, rank]) => [rank, name]));
 
@@ -6,7 +7,7 @@ const STATUS = Object.fromEntries(Object.entries(RANK).map(([name, rank]) => [ra
 function checkoutGroups(projects) {
   const groups = [];
   for (const p of projects) {
-    if (p.row.tree && groups.at(-1)?.[0].row.g?.repo === p.row.g?.repo) groups.at(-1).push(p);
+    if (p.row.tree && p.row.g?.repo && groups.at(-1)?.[0].row.g?.repo === p.row.g.repo) groups.at(-1).push(p);
     else groups.push([p]);
   }
   return groups;
@@ -16,9 +17,8 @@ function byUrgency(projects) {
   return checkoutGroups(projects).sort((x, y) => peak(y) - peak(x)).flat();
 }
 
-// What the list draws, top to bottom: pinned agents, then section > project > session > agent.
 // Pinned agents leave their session; parents take their most urgent sub-agent's rank.
-export function arrange({ config, rows, agents, terminals, rank = a => RANK[a.status] ?? 0, since = () => 0, priority = false }) {
+export function arrange({ config, rows, agents, terminals, rank = a => RANK[a.status] ?? 0, since = () => 0, priority = false }, history) {
   const listed = new Map(agents.map(a => [a.address, a.status]));
   const entries = agents.map(a => {
     const subs = subTree(terminals, a.address), kids = subs.map(s => kidStatus(s.t, listed));
@@ -52,11 +52,22 @@ export function arrange({ config, rows, agents, terminals, rank = a => RANK[a.st
       count: projects.reduce((n, p) => n + p.count, 0) + tabs.reduce((n, x) => n + x.session.count, 0),
       top: topStatus([...projects.map(p => p.top), ...tabs.map(x => x.session.top)]) };
   });
-  const listedOrder = [...pinned, ...sections.flatMap(s => [...s.projects.flatMap(p => p.sessions.flatMap(x => x.agents)), ...s.tabs.flatMap(x => x.session.agents)])];
+  const tree = withHistory({ pinned, sections }, { config, rows, ...history });
+  const keyOf = row => tree.rootBySpace?.get(row.w.id) ?? row.w.id;
+  const order = priority ? undefined : config.order;
+  const items = new Map(tree.sections.map(entry => [entry.section.id, sectionItems(entry, keyOf, order?.projects, order?.sessions)]));
+  const savedAgents = saved => saved?.flatMap(s => s.live?.session.agents ?? []) ?? [];
+  const listedOrder = [...pinned];
+  for (const section of items.values()) for (const item of section) {
+    if (item.group) for (const p of item.group) listedOrder.push(...p.sessions.flatMap(x => x.agents), ...savedAgents(p.history));
+    else if (item.closed) listedOrder.push(...savedAgents(item.closed.sessions));
+    else listedOrder.push(...((item.live ?? item.past.live)?.session.agents ?? []));
+  }
+  for (const p of tree.archived?.projects ?? []) listedOrder.push(...savedAgents(p.sessions));
   // Who needs what, in list order: the counts at the top of the tree and the rail.
   const byStatus = { blocked: [], done: [], working: [], idle: [] };
   for (const e of listedOrder) byStatus[STATUS[e.urgency] ?? 'idle'].push(e);
-  return { pinned, sections, byStatus, entries: listedOrder, order: listedOrder.map(e => e.a.address) };
+  return { ...tree, keyOf, items, byStatus, entries: listedOrder, order: listedOrder.map(e => e.a.address) };
 }
 
 // Live tabs keep their space even when filed elsewhere. History comes only from the visible import, never the raw index.
@@ -112,11 +123,12 @@ export function activityGroups(tree, { now, ps, terminals, since, sessionOf = {}
     });
 }
 
-// Use the saved folder order even while the native spaces are still moving.
-export function sectionItems(entry, keyOf, order) {
+// Until a section is rearranged, its sessions follow the projects in their old order.
+export function sectionItems(entry, keyOf, order, sessionOrder) {
   const open = checkoutGroups(entry.projects).map(group => ({ key: keyOf(group[0].row), group }));
   const closed = (entry.closed ?? []).map(p => ({ key: p.folder, closed: p }));
-  return inOrder([...open, ...closed], order, item => item.key);
+  const sessions = looseItems(entry, sessionOrder).map(item => ({ ...item, key: sessionSlot(item.key) }));
+  return inOrder([...open, ...closed, ...sessions], order, item => item.key);
 }
 // What sits straight in a section, running or past: running ones first until dragged.
 export function looseItems(entry, order) {

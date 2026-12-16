@@ -7,8 +7,8 @@ import {
 } from 'herdr';
 import { MOD, KEY, SCHEDULES } from '../profile.mjs';
 import { homeSection, projectFolder, sessionLead, sessionName, agentName, RANK, canon, rootOf, placeOf } from '../model.mjs';
-import { arrange, activityGroups, sectionItems } from './tree.mjs';
-import { projectsOf, homesOf, withHistory } from '../sessions/history.mjs';
+import { arrange, activityGroups } from './tree.mjs';
+import { projectsOf, homesOf } from '../sessions/history.mjs';
 import { openSession } from '../sessions/launch.mjs';
 import { clearImport } from '../dialogs/selection.mjs';
 import { config, save, SORTS, projectFolders, mark, shareMap } from '../preferences.js';
@@ -239,7 +239,7 @@ export default class Sidebar extends Workspaces {
         .tooltip(`${group.length} ${STATUS_WORD[st]}`)
         .on_click((_e, cx) => {
           const at = group.findIndex(e => e.a.focused), { a } = group[(at + 1) % group.length];
-          const c = config(), home = tree.sections.find(x => x.tabs.some(k => k.session.tab.id === a.tab)) ?? tree.sections.find(x => x.projects.some(p => p.row.w.tabs.some(tab => tab.id === a.tab)));
+          const c = config(), home = tree.sections.find(x => x.tabs.some(k => k.session.tab.id === a.tab) || x.loose?.some(s => s.live?.session.tab.id === a.tab)) ?? tree.sections.find(x => x.projects.some(p => p.row.w.tabs.some(tab => tab.id === a.tab)));
           c.folded[a.space] = false;
           if (a.pinned) c.folded.pinned = false;
           else if (home) c.folded[home.section.id] = false;
@@ -280,8 +280,8 @@ export default class Sidebar extends Workspaces {
     recordPulse(this.sessions, list, terms, now, visible);
     this.hold(list);
     const priority = c.sort === 'priority', since = a => this.since(a);
-    const tree = withHistory(arrange({ config: c, rows: ordered, agents: list, terminals: terms, rank: a => this.rank(a), since, priority }),
-      { config: c, index: this.sessions.index, rows: ordered, folderOf: projectFolders(), bound, inHerdr: id => Boolean(this.sessions.here[id]) });
+    const tree = arrange({ config: c, rows: ordered, agents: list, terminals: terms, rank: a => this.rank(a), since, priority },
+      { index: this.sessions.index, folderOf: projectFolders(), bound, inHerdr: id => Boolean(this.sessions.here[id]) });
     // The tab strip and Home have separate local storage. Share only the
     // corrected labels of switched tabs, not a second session index.
     const titles = Object.fromEntries(titled.filter(p => p.linkedTitle).map(p => [p.terminal,p.linkedTitle]));
@@ -303,10 +303,7 @@ export default class Sidebar extends Workspaces {
       ? activityGroups(tree, { now, ps, terminals: terms, since, sessionOf: this.sessions.sessionOf, states: this.sessions.states, unread: c.unread }) : null;
     setAgentOrder(activity ? activity.flatMap(g => g.items.filter(i => i.entry).map(i => i.entry.a.address)) : tree.order);
 
-    const homes = this.sessions.index ? homesOf(ordered, this.sessions.index, projectFolders(), c) : new Map();
-    const roots = new Map([...homes].map(([root, id]) => [id, root]));
-    const keyOf = row => roots.get(row.w.id) ?? row.w.id;
-    const items = new Map(tree.sections.map(entry => [entry.section.id, sectionItems(entry, keyOf, priority ? [] : c.order?.projects)]));
+    const { keyOf, items } = tree;
     if (width < 160) return renderRail(this, t, tree, items, ps, overrides);
     const byTerminal = new Map(terms.map(k => [k.address, k])), lead = new Map(ps.map(p => [p.tab, p.terminal]));
     const at = ({ tab, agents }, saved) => {
@@ -314,7 +311,8 @@ export default class Sidebar extends Workspaces {
       if (saved && k?.turn === 0 && agents[0]?.a.status === 'idle') return saved.at;
       return Math.max(tab.changed_at ?? 0, k?.status_ms ?? k?.created_ms ?? 0, ...agents.map(({ a }) => a.since ?? since(a)));
     };
-    const ctx = { config: c, colors: shared('space.colors') ?? {}, ps, list, terms, now, priority, width, shown: focused()?.agent, wide: width >= 280, keyOf, items, at, order: c.order?.sessions };
+    const ctx = { config: c, colors: shared('space.colors') ?? {}, ps, list, terms, now, priority, width, shown: focused()?.agent,
+      wide: width >= 280, keyOf, items, at, order: c.order?.sessions, shownHistory: this.shownHistory };
     const sort = SORTS.find(s => s.id === (priority ? 'priority' : 'manual'));
     this.snapshot = { t, tree, activity, ctx, sort };
     return this.sidebar(this.snapshot);

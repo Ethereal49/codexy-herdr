@@ -1,4 +1,4 @@
-import { canon, homeSection, inOrder, placeOf, rootOf } from '../model.mjs';
+import { canon, homeSection, inOrder, placeOf, rootOf, sessionSlot } from '../model.mjs';
 
 // A local CLI project need not be registered in Codex Desktop.
 export function projectsOf(index, config) {
@@ -39,19 +39,23 @@ export function keepClosed(c, index, { tab, space, folder, section, ids, name, a
     if (imported) continue;
     // An explicit Codex assignment can point outside the project actually opened in Herdr.
     const project = root && (s.cwd === root || s.cwd?.startsWith(root + '/')) ? root : s.project;
-    if (project) kept.project = project;
+    if (project) {
+      kept.project = project;
+      if (c.order?.projects?.includes(space) && !c.order.projects.includes(project)) c.order.projects = c.order.projects.map(k => k === space ? project : k);
+    }
     if (valid(c.filed?.[s.id])) continue;
     if (!project) { (c.filed ??= {})[s.id] = section; continue; }
     c.picks.projects[project] = true;
     (c.places ??= {})[project] = section;
     (c.opened ??= {})['closed:' + project] = !c.folded[space];
-    if (c.order?.projects?.includes(space) && !c.order.projects.includes(project)) c.order.projects = c.order.projects.map(k => k === space ? project : k);
   }
   if (c.filedTabs) delete c.filedTabs[tab];
-  if (c.order?.sessions?.includes(tab)) {
-    const saved = ids.filter(id => keep.some(s => s.id === id));
-    c.order.sessions = c.order.sessions.filter(k => !saved.includes(k)).flatMap(k => k === tab ? saved : [k]);
-  }
+  const saved = ids.filter(id => keep.some(s => s.id === id));
+  const replace = (list, key, keys) => {
+    if (c.order?.[list]?.includes(key)) c.order[list] = c.order[list].filter(k => !keys.includes(k)).flatMap(k => k === key ? keys : [k]);
+  };
+  replace('sessions', tab, saved);
+  replace('projects', sessionSlot(tab), saved.map(sessionSlot));
   return true;
 }
 // Adds to the tree what was picked and isn't running: projects without a space, sessions to resume,
@@ -62,6 +66,8 @@ export function withHistory(tree, { config, index, rows, folderOf, inHerdr = () 
   const picks = config.picks ?? { projects: {}, sessions: {} }, archive = config.archived ?? {};
   const homes = homesOf(rows, index, folderOf, config), loose = {}, under = {}, attic = [];
   const roomFor = (map, key) => (map[key] ??= []);
+  const closed = projectsOf(index, config).filter(p => picks.projects[p.folder] && !homes.has(p.folder))
+    .map(p => ({ ...p, sessions: roomFor(under, p.folder) }));
   // A resumed conversation keeps its saved position, including a drag into another section.
   const attached = new Map(), replaced = new Set();
   for (const entry of tree.sections) for (const p of entry.projects) {
@@ -86,13 +92,12 @@ export function withHistory(tree, { config, index, rows, folderOf, inHerdr = () 
     const section = [config.filed?.[s.id], !config.kept?.[s.id]?.project && config.imports?.[s.section]].find(exists);
     if (!live && (archive.sessions?.[s.id] ?? s.archived)) attic.push(s);
     else if (section) roomFor(loose, section).push(s);
-    else if (s.project && (homes.has(s.project) || picks.projects[s.project])) roomFor(under, s.project).push(s);
+    else if (s.project && (homes.has(s.project) || under[s.project])) roomFor(under, s.project).push(s);
     else roomFor(loose, s.project ? placeOf(config, s.project) : homeSection(config)).push(s);
   }
   const rootBySpace = new Map([...homes].map(([root, id]) => [id, root]));
-  const closed = projectsOf(index, config).filter(p => picks.projects[p.folder] && !homes.has(p.folder)).map(p => ({ ...p, sessions: under[p.folder] ?? [] }));
   const shelved = p => Boolean(archive.projects?.[p.folder]);
-  return { ...tree, archived: { projects: closed.filter(shelved), sessions: attic }, sections: tree.sections.map(entry => ({
+  return { ...tree, rootBySpace, archived: { projects: closed.filter(shelved), sessions: attic }, sections: tree.sections.map(entry => ({
     ...entry,
     projects: entry.projects.map(p => ({ ...p, sessions: p.sessions.filter(s => !replaced.has(s.tab.id)), history: under[rootBySpace.get(p.row.w.id)] ?? [] })),
     closed: closed.filter(p => !shelved(p) && placeOf(config, p.folder) === entry.section.id),

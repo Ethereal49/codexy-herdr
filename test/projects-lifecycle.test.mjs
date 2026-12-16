@@ -174,7 +174,11 @@ test('A restarted tab follows its current thread without reusing its launch iden
   assert(flat(byId(draw(),'ag-t1')).includes('My manual name'));
   assert.deepEqual(state.get(KEY+'.linkedTitles'),{});
   sp[0].tabs[0].name=digest.title;
-  side.pointer.placeSession({kind:'tab',id:'new'},'later',['new']);draw();
+  tree=draw();
+  byId(tree,'ag-t2').attrs.on_left_down[1]({},cx);
+  byId(tree,'section-later').attrs.on_mouse_move({local_position:{y:10},bounds:{height:28}},cx);
+  byId(tree,'project-list').attrs.on_mouse_up[1]({},cx);
+  draw();
   ui.terms[1].title='';
   await side.sessions.readRunning(index.running);draw();
   sp[0].tabs.pop();ui.terms.pop();ps.pop();ui.list.pop();tree=draw();

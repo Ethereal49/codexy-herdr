@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
 import { spaces, run } from 'herdr';
-import { sessionLead, sessionName, agentName, topStatus, kidStatus, subTree, duration, moved, landingIndex } from '../model.mjs';
+import { sessionLead, sessionName, sessionSlot, agentName, topStatus, kidStatus, subTree, duration, moved, landingIndex } from '../model.mjs';
 import { HISTORY_FIRST, projectFeed } from './tree.mjs';
 import { config, mark, pinSaved } from '../preferences.js';
 import { STATUS_WORD, icon, programIcon, HERE, ELSEWHERE, sessionIcon, stop, hoverable, toolButton, statusBadge, rollup } from '../widgets.js';
@@ -102,13 +102,13 @@ function agentRow(view, t, e, { x, name, more, selected, shown, wide, now, menu,
 }
 // tab.move only reorders inside a space, so among projects a live session stays in its own.
 function sessionRows(view, t, s, session, depth, ctx, list, ids) {
-  const { tab } = session, key = `session:${tab.id}`;
+  const { tab } = session, key = sessionSlot(tab.id);
   const hold = { kind: 'tab', id: tab.id, space: s.id, from: key, list, label: sessionName(tab, ctx.ps) };
   return [view.pointer.block(t, `session-block-${tab.id}`, key, (held, after) => {
     if (held.list !== list) return undefined;
     if (held.id === tab.id) return null;
     return () => {
-      view.pointer.placeSession(held, null, moved(ids, held.id, tab.id, after));
+      view.pointer.orderSessions(moved(ids, held.id, tab.id, after));
       if (held.kind === 'tab') {
         const tabs = s.tabs.map(k => k.id);
         run('tab.move', { id: held.id, index: landingIndex(tabs, held.id, tabs.indexOf(tab.id) + (after ? 1 : 0)) });
@@ -116,22 +116,13 @@ function sessionRows(view, t, s, session, depth, ctx, list, ids) {
     };
   }).children(sessionLines(view, t, s, session, depth, ctx, hold))];
 }
-// A live session straight in a section. Its place there is this tree's own: the tab doesn't move.
-function looseTab(view, t, section, { space, session }, ids, ctx) {
-  const { tab } = session, key = `session:${tab.id}`;
-  return view.pointer.block(t, `session-block-${tab.id}`, key, (held, after) => {
-    if (held.id === tab.id) return null;
-    if (!(held.kind === 'tab' || (held.kind === 'history' && held.list !== 'archived'))) return undefined;
-    return () => view.pointer.placeSession(held, section, moved(ids, held.id, tab.id, after));
-  }).children(sessionLines(view, t, space, session, -16, ctx, { kind: 'tab', id: tab.id, space: space.id, filed: true, list: 'loose:' + section, from: key, label: sessionName(tab, ctx.ps) }));
-}
-// What sits straight in a section. The limit on what shows is for past sessions: running ones always do.
-export function looseRows(view, t, section, items, ctx) {
-  const list = `loose:${section}`, ids = items.map(i => i.key), shown = view.shownHistory[list] ?? HISTORY_FIRST;
-  let past = 0;
-  const rows = items.flatMap(item => item.live ? [looseTab(view, t, section, item.live, ids, ctx)]
-    : item.past.live || past++ < shown ? [historyRow(view, t, item.past, 8, ctx, list, ids)] : []);
-  return [...rows, ...moreRow(view, t, list, 8, shown, past - shown)];
+export function sectionSession(view, t, section, { key, live, past }, ctx) {
+  const list = 'loose:' + section;
+  if (past) return historyRow(view, t, past, 8, ctx, list);
+  const { space, session } = live, { tab } = session;
+  const hold = { kind: 'tab', id: tab.id, space: space.id, filed: true, list, from: key, label: sessionName(tab, ctx.ps) };
+  return view.pointer.block(t, `session-block-${tab.id}`, key, (held, after) => view.pointer.sectionDrop(held, section, key, after, ctx))
+    .children(sessionLines(view, t, space, session, -16, ctx, hold));
 }
 export function sessionLines(view, t, s, session, depth, ctx, hold) {
   const { tab, agents: mine } = session, ps = ctx.ps, selected = s.active && tab.active;
@@ -173,11 +164,10 @@ function historyRow(view, t, s, x, ctx, list, ids, archived = false) {
   const row = hoverable(view.pointer, h_flex().id(key).relative().h(30).flex_none().pl(x).pr(8).gap(7).rounded(7).items_center().cursor_pointer().text_color(t.foreground), key);
   // A section takes sessions from anywhere; a project only its own, which is where they resume.
   const block = view.pointer.lands(row, key, (held, after) => {
-    if (held.kind === 'tab') return (section || held.list === list) ? () => view.pointer.placeSession(held, section, moved(ids, held.id, s.id, after)) : undefined;
-    if (held.kind !== 'history') return undefined;
+    if (section) return view.pointer.sectionDrop(held, section, sessionSlot(s.id), after, ctx);
+    if (held.list !== list) return undefined;
     if (held.id === s.id) return null;
-    if (held.list !== list && (!section || held.list === 'archived')) return undefined;
-    return () => view.pointer.placeSession(held, section, moved(ids, held.id, s.id, after));
+    return () => view.pointer.orderSessions(moved(ids, held.id, s.id, after));
   })
     .when(Boolean(view.pointer.drop) && view.pointer.held?.from === key, el => el.opacity(0.5))
     .when(Boolean(at), el => el.child(view.pointer.dropLine(t, at.after)));
@@ -215,7 +205,7 @@ export function historyList(view, t, key, sessions, x, ctx, archived = false) {
   if (ctx.priority) rows.sort((a, b) => (b.live?.session.urgency ?? 0) - (a.live?.session.urgency ?? 0));
   return [...rows.map(s => historyRow(view, t, s, x, ctx, key, ids, archived)), ...moreRow(view, t, key, x, shown, past - shown)];
 }
-function moreRow(view, t, key, x, shown, rest) {
+export function moreRow(view, t, key, x, shown, rest) {
   if (rest <= 0) return [];
   const step = Math.max(shown, HISTORY_FIRST);
   return [h_flex().id(`more-${key}`).h(26).flex_none().pl(x + 21).pr(8).rounded(7).items_center().cursor_pointer().text_size(12).text_color(t.dim)

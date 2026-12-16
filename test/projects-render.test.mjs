@@ -442,21 +442,23 @@ test('Reorder and file projects, sections and sessions', () => {
   byId(dragNodes,'session-block-tab').attrs.on_mouse_move(lower,cx);
   release(dragNodes);
   assert.equal(state.get('codexy-projects').filedTabs.shell,'work','dropped beside one, it joins it');
-  assert.deepEqual(state.get('codexy-projects').order.sessions,['tab','shell']);
   dragNodes = flat(view.render(cx));
+  const inWork = () => byId(dragNodes,'section-block-work').items.slice(1).map(n=>n.attrs.id);
+  assert.deepEqual(inWork(),['session-block-tab','session-block-shell','project-block:b']);
   press(dragNodes,'session-shell');
   byId(dragNodes,'session-block-tab').attrs.on_mouse_move(upper,cx);
   release(dragNodes);
-  assert.deepEqual(state.get('codexy-projects').order.sessions,['shell','tab']);
   assert.equal(fired('tab.move').length,tabMovesBefore,'reordering here is this tree\'s own');
   dragNodes = flat(view.render(cx));
-  const inWork = flat(byId(dragNodes,'section-block-work')).map(n=>n?.attrs?.id).filter(id=>id==='session-block-shell'||id==='session-block-tab');
-  assert.deepEqual(inWork,['session-block-shell','session-block-tab'],'and it draws that way');
+  assert.deepEqual(inWork(),['session-block-shell','session-block-tab','project-block:b']);
   // Not under another project, and back under its own.
   press(dragNodes,'ag-t1');
-  byId(dragNodes,'project-block:b').attrs.on_mouse_move(upper,cx);
-  assert.equal(view.pointer.drop,null,'another project doesn\'t take it');
-  byId(dragNodes,'project-block:a').attrs.on_mouse_move(upper,cx);
+  byId(dragNodes,'project-block:b').attrs.on_mouse_move(lower,cx);
+  release(dragNodes);
+  dragNodes = flat(view.render(cx));
+  assert.deepEqual(inWork(),['session-block-shell','project-block:b','session-block-tab'],'beside another project, never inside');
+  press(dragNodes,'ag-t1');
+  byId(dragNodes,'project-block:a').attrs.on_mouse_move({...upper,local_position:{y:16}},cx);
   release(dragNodes);
   assert.equal(state.get('codexy-projects').filedTabs.tab,undefined,'its own project takes it back');
   dragNodes = flat(view.render(cx));
@@ -592,6 +594,7 @@ test('A section mixes projects, live tabs and saved conversations in one drag or
   assert.equal(fired('space.move').length,0);
   drag('project-a',tab,4);
   assert.deepEqual(rows(),[b,a,tab,note,closed]);
+  assert.equal(fired('space.move').length,0,'crossing only a session leaves native spaces alone');
   assert.deepEqual(fired('order').at(-1)[1],['t3','t4','t1']);
   drag('closed:/saved',note,4);
   assert.deepEqual(rows(),[b,a,tab,closed,note]);
@@ -607,6 +610,28 @@ test('A section mixes projects, live tabs and saved conversations in one drag or
   assert(byId(flat(byId(draw(),a)),'ag-t1'));
   assert.equal(fired('tab.move').length,0);
   assert.equal(fired('overlay').length,0);
+  state.set(KEY,{...state.get(KEY),sort:'priority',folded:{a:true}});
+  drag(note,a,4);
+  assert.equal(state.get(KEY).sort,'manual','placing a saved row beside a project overrides Priority');
+  assert.deepEqual(rows().slice(0,2),[note,a]);
+  assert(!byId(draw(),'ag-t1'),'moving beside a folded project leaves it folded');
+});
+
+test('A saved row dropped below a full page of section history stays visible', () => {
+  const { cx, state, screen, flat, byId } = workspace();
+  const sessions = Array.from({length:7}, (_,i)=>({id:'s'+i,kind:'codex',title:'Note '+i,at:10-i,cwd:'/repo'}));
+  const keys = sessions.slice(0,6).map(s=>'session:'+s.id);
+  state.set(KEY,{...state.get(KEY),order:{projects:[...keys,'a','session:s6']},
+    picks:{projects:{},sessions:Object.fromEntries(sessions.map(s=>[s.id,true]))}});
+  const side = screen();
+  side.sessions.setIndex({projects:[],sessions,running:{},links:{}});
+  const rows = () => byId(flat(side.render(cx)),'section-block-projects').items.slice(1).map(n=>n.attrs.id);
+  const nodes = flat(side.render(cx));
+  assert.deepEqual(rows().slice(-2),['project-block:a','more-loose:projects']);
+  byId(nodes,'history-s0').attrs.on_left_down[1]({},cx);
+  byId(nodes,'project-block:a').attrs.on_mouse_move({local_position:{y:28},bounds:{height:180}},cx);
+  byId(nodes,'project-list').attrs.on_mouse_up[1]({},cx);
+  assert.deepEqual(rows().slice(-3),['project-block:a','history-s0','more-loose:projects']);
 });
 
 test('Compact rail, commands and sidebar width', () => {
