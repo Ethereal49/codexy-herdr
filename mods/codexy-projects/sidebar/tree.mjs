@@ -139,7 +139,7 @@ export function looseItems(entry, order) {
 
 export const HISTORY_FIRST = 5;
 // Limit by recency before applying the user's order within the visible page.
-export function projectFeed(sessions, saved, { at, order, priority }, limit = HISTORY_FIRST) {
+export function projectFeed(sessions, saved, { at, order, priority, now = Date.now() }, limit) {
   const items = sessions.map(session => ({ key: session.tab.id, session, at: at(session), rank: session.urgency }));
   for (const past of saved) {
     const live = past.live?.session;
@@ -148,6 +148,9 @@ export function projectFeed(sessions, saved, { at, order, priority }, limit = HI
   }
   const pinsFirst = (a, b) => Number(!!b.past?.localPin) - Number(!!a.past?.localPin);
   items.sort((a, b) => pinsFirst(a,b) || b.at - a.at);
+  // An older pin can sit ahead of recent sessions, so count through the last recent row.
+  const cutoff = now - 3 * 86400000;
+  limit ??= Math.max(HISTORY_FIRST, items.findLastIndex(item => item.at >= cutoff) + 1);
   const page = items.slice(0, limit);
   return { rows: priority ? page.sort((a, b) => b.rank - a.rank) : inOrder(page, order, i => i.key).sort(pinsFirst), more: items.length - page.length };
 }

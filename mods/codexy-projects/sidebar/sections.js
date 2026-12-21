@@ -27,7 +27,7 @@ function closedRows(view, t, p, ctx, archived = false, section = null) {
     : row.when(n > 0, el => el.child(div().flex_none().ml(6).text_size(11).text_color(t.dim).child(String(n))));
   if (!open) return [tail];
   if (!n) return [tail, div().id(`none-${key}`).pl(45).py(5).text_size(12).text_color(t.dim).child('No sessions')];
-  return [tail, ...projectSessions(view, t, key, null, [], p.sessions, 0, ctx)];
+  return [tail, ...projectSessions(view, t, key, null, [], p.sessions, 0, ctx, archived)];
 }
 // Out of the way but still there: folded at the bottom, each row resumable.
 export function archivedRows(view, t, archived, ctx) {

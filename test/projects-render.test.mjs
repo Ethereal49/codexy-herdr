@@ -640,6 +640,30 @@ test('A section mixes projects, live tabs and saved conversations in one drag or
   assert(!byId(draw(),'ag-t1'),'moving beside a folded project leaves it folded');
 });
 
+test('Show more doubles the recent project page and folding resets it', () => {
+  const { cx, state, view, flat, byId } = workspace();
+  const folder = '/saved', now = Date.now();
+  const sessions = Array.from({length:16}, (_,i)=>({id:'s'+i,kind:'codex',title:'Note '+i,
+    at:i<7 ? now-i : 100-i, cwd:folder, project:folder}));
+  state.set(KEY,{...state.get(KEY),opened:{'closed:/saved':true},
+    picks:{projects:{[folder]:true},sessions:Object.fromEntries(sessions.map(s=>[s.id,true]))}});
+  view.sessions.setIndex({projects:[{folder,name:'Saved'}],sessions,running:{},links:{}});
+  const draw = () => flat(view.render(cx));
+  const click = id => byId(draw(),id).attrs.on_click({},cx);
+  const count = () => draw().filter(n=>n?.attrs?.id?.startsWith('history-s')).length;
+  assert.equal(count(),7);
+  assert(draw().includes('Show 7 more of 9'));
+  click('more-closed:/saved');
+  assert.equal(count(),14);
+  assert(draw().includes('Show 2 more'));
+  click('closed:/saved');
+  click('closed:/saved');
+  assert.equal(count(),7);
+  view.archiveProject(folder,true);
+  click('section-archived');
+  assert.equal(count(),5,'archived projects keep their original page size');
+});
+
 test('A saved row dropped below a full page of section history stays visible', () => {
   const { cx, state, screen, flat, byId } = workspace();
   const sessions = Array.from({length:7}, (_,i)=>({id:'s'+i,kind:'codex',title:'Note '+i,at:10-i,cwd:'/repo'}));

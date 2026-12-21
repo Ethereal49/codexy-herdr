@@ -188,14 +188,14 @@ function historyRow(view, t, s, x, ctx, list, ids, archived = false) {
     .when(!hovered && s.pinned, el => el.child(icon('pin', 11).text_color(t.dim)))
     .when(!hovered && ctx.wide, el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(ctx.now - s.at))));
 }
-export function projectSessions(view, t, key, space, sessions, saved, depth, ctx) {
-  const limit = view.shownHistory[key] ?? HISTORY_FIRST;
+export function projectSessions(view, t, key, space, sessions, saved, depth, ctx, archived = false) {
+  const limit = view.shownHistory[key] ?? (archived ? HISTORY_FIRST : undefined);
   const { rows, more } = projectFeed(sessions, saved, ctx, limit);
   const ids = rows.map(item => item.key);
   const children = rows.flatMap(({ session, past }) => session
     ? sessionRows(view, t, space, session, depth, ctx, key, ids)
     : [historyRow(view, t, past, depth + 24, ctx, key, ids)]);
-  return [...children, ...moreRow(view, t, key, 24 + depth, limit, more)];
+  return [...children, ...moreRow(view, t, key, 24 + depth, rows.length, more)];
 }
 export function historyList(view, t, key, sessions, x, ctx, archived = false) {
   const shown = view.shownHistory[key] ?? HISTORY_FIRST;

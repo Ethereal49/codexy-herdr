@@ -612,3 +612,21 @@ test('The first project page includes active tabs and respects explicit order', 
   assert.equal(projectFeed([],saved,{at:s=>s.at}).rows.length,5);
   assert.deepEqual(['study-abroad-web','ThumbGlance','新项目'].map(initials),['SA','TG','新项']);
 });
+
+test('The first project page reaches the last session active in the past 72 hours', () => {
+  const now = Date.UTC(2026, 0, 10, 12), cutoff = now - 72 * 60 * 60 * 1000;
+  const tabs = [{tab:{id:'live'}, at:now}];
+  const saved = [
+    {id:'pin', at:1, localPin:true},
+    {id:'resumed', at:1, live:{session:{at:now-1}}},
+    {id:'closed', at:1, recent:now-2},
+    {id:'today', at:now-3}, {id:'yesterday', at:now-86400000},
+    {id:'boundary', at:cutoff}, {id:'older', at:cutoff-1},
+  ];
+  const page = projectFeed(tabs, saved, {now, at:s=>s.at});
+  assert.deepEqual(page.rows.map(r=>r.key), ['pin','live','resumed','closed','today','yesterday','boundary']);
+  assert.equal(page.more, 1);
+  const quiet = projectFeed([], saved.slice(3), {now});
+  assert.equal(quiet.rows.length, 4);
+  assert.equal(quiet.more, 0);
+});
