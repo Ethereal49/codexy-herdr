@@ -189,8 +189,7 @@ function historyRow(view, t, s, x, ctx, list, ids, archived = false) {
     .when(!hovered && ctx.wide, el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(ctx.now - s.at))));
 }
 export function projectSessions(view, t, key, space, sessions, saved, depth, ctx, archived = false) {
-  const limit = view.shownHistory[key] ?? (archived ? HISTORY_FIRST : undefined);
-  const { rows, more } = projectFeed(sessions, saved, ctx, limit);
+  const { rows, more } = projectFeed(sessions, saved, ctx, view.shownHistory[key], archived);
   const ids = rows.map(item => item.key);
   const children = rows.flatMap(({ session, past }) => session
     ? sessionRows(view, t, space, session, depth, ctx, key, ids)
@@ -207,7 +206,7 @@ export function historyList(view, t, key, sessions, x, ctx, archived = false) {
 }
 export function moreRow(view, t, key, x, shown, rest) {
   if (rest <= 0) return [];
-  const step = Math.max(shown, HISTORY_FIRST);
+  const step = shown < HISTORY_FIRST ? HISTORY_FIRST - shown : shown;
   return [h_flex().id(`more-${key}`).h(26).flex_none().pl(x + 21).pr(8).rounded(7).items_center().cursor_pointer().text_size(12).text_color(t.dim)
     .hover(el => el.bg(t.hover).text_color(t.muted))
     .on_click((_e, cx) => { view.shownHistory[key] = shown + step; cx.notify(); })

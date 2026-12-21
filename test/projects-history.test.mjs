@@ -14,8 +14,8 @@ test('Import and browse projects, open, resume, archive and file sessions', asyn
     sections:[{id:'codex-s',name:'比赛',folded:false},{id:'codex-f',name:'Folded',folded:true}],
     projects:[{folder:'/real/repo',name:'Repo',section:'codex-s'},{folder:'/real/closed',name:'Closed',section:'codex-s'},{folder:'/real/empty',name:'Empty',section:null}],
     sessions:[
-      ...Array.from({length:7},(_,n)=>({id:`h${n}`,kind:n%2?'claude':'codex',title:`History ${n}`,cwd:'/real/repo/sub',at:1000-n,project:'/real/repo',section:null,pinned:false})),
-      {id:'c1',kind:'codex',title:'In closed',cwd:'/real/closed',at:900,project:'/real/closed',section:null,pinned:true},
+      ...Array.from({length:7},(_,n)=>({id:`h${n}`,kind:n%2?'claude':'codex',title:`History ${n}`,cwd:'/real/repo/sub',at:n ? 1000-n : Date.now(),project:'/real/repo',section:null,pinned:false})),
+      {id:'c1',kind:'codex',title:'In closed',cwd:'/real/closed',at:Date.now(),project:'/real/closed',section:null,pinned:true},
       {id:'l1',kind:'claude',title:'Filed loose',cwd:'/real/closed',at:800,project:'/real/closed',section:'codex-s',pinned:false},
     ],
     skipped:{'sub-agent':3},running:{},
@@ -285,28 +285,32 @@ test('Import and browse projects, open, resume, archive and file sessions', asyn
     assert(!flat(byId(tree,'history-h0')).some(n=>n?.attrs?.opacity!==undefined));
     tree = flat(fresh.render(cx));
     const countSessions = () => flat(byId(tree,'project-block:/real/repo')).filter(n=>/^(session-block-|history-)/.test(n?.attrs?.id ?? '')).length;
-    assert.equal(countSessions(),5,'recent tabs and saved conversations share one limit');
+    assert.equal(countSessions(),4,'only the three recent tabs and one recent saved conversation');
     const extra = Array.from({length:53},(_,i)=>({...index.sessions[0],id:'new-'+i,title:'New '+i,at:2000+i}));
     fresh.sessions.index.sessions.push(...extra);
     for (const s of extra) state.get(KEY).picks.sessions[s.id]=true;
     tree = flat(fresh.render(cx));
-    assert(byId(tree,'history-new-52'));
-    for (const [total,label] of [[5,'Show 5 more of 58'],[10,'Show 10 more of 53'],[20,'Show 20 more of 43'],[40,'Show 23 more']]) {
+    assert(!byId(tree,'history-new-52'));
+    for (const [total,label] of [[4,'Show 1 more of 59'],[5,'Show 5 more of 58'],[10,'Show 10 more of 53'],[20,'Show 20 more of 43'],[40,'Show 23 more']]) {
       assert.equal(countSessions(),total);
       const more=byId(tree,'more-history:a');
       assert(flat(more).includes(label));
       more.attrs.on_click({},cx);
       tree=flat(fresh.render(cx));
+      assert(byId(tree,'history-new-52'),'the most recent older session appears on the first click');
     }
     assert.equal(countSessions(),63);
     assert(!byId(tree,'more-history:a'));
     byId(tree,'project-a').attrs.on_click({},cx);
     byId(flat(fresh.render(cx)),'project-a').attrs.on_click({},cx);
     tree=flat(fresh.render(cx));
-    assert.equal(countSessions(),5,'reopening returns to five');
+    assert.equal(countSessions(),4,'reopening returns to recent sessions only');
     fresh.sessions.index.sessions.splice(-extra.length);
     for (const s of extra) delete state.get(KEY).picks.sessions[s.id];
     tree = flat(fresh.render(cx));
+    byId(tree,'more-history:a').attrs.on_click({},cx);
+    tree = flat(fresh.render(cx));
+    assert.equal(countSessions(),5);
     byId(tree,'more-history:a').attrs.on_click({},cx);
     tree = flat(fresh.render(cx));
     assert(byId(tree,'history-h6')&&!byId(tree,'more-history:a'),'the rest on request');

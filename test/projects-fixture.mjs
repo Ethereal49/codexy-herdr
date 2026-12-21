@@ -10,6 +10,7 @@ export function workspace() {
   };
   const colors = new Proxy({}, { get: () => '#aabbcc' });
   const sp = [{ id:'a', name:'Project A', machine:null, folder:'/repo', active:true, tabs:[{id:'tab',named:false,index:1,active:true,status:'working'},{id:'shell',named:true,name:'Notes',index:2,active:false,status:null},{id:'split',named:false,index:3,active:false,status:'blocked'}] }];
+  for (const tab of sp[0].tabs) tab.changed_at = Date.now() - 60000;
   const ps = [
     {tab:'tab',terminal:'t1',pane:'p1',cwd:'/repo',title:'Fix login',program:{name:'Codex',key:'codex',agent:true,icon:'icons/codex.svg'}},
     {tab:'shell',terminal:'t2',pane:'p2',cwd:'/repo',title:'/repo',program:{name:'zsh',key:'zsh',shell:true}},

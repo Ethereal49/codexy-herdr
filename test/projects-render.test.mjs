@@ -429,7 +429,7 @@ test('Reorder and file projects, sections and sessions', () => {
   byId(dragNodes,'session-block-tab').attrs.on_mouse_move(upper,cx);
   release(dragNodes);
   assert.equal(fired('tab.move').length,tabMoves,'one agent of several isn\'t a session');
-  sp.push({id:'c',name:'Project C',machine:null,folder:'/repo-c',tabs:[{id:'ctab',named:false,index:1,active:false,status:null}]});
+  sp.push({id:'c',name:'Project C',machine:null,folder:'/repo-c',tabs:[{id:'ctab',named:false,index:1,active:false,status:null,changed_at:Date.now()}]});
   view.shown.add('c');
   dragNodes = flat(view.render(cx));
   press(dragNodes,'session-ctab');
@@ -640,28 +640,38 @@ test('A section mixes projects, live tabs and saved conversations in one drag or
   assert(!byId(draw(),'ag-t1'),'moving beside a folded project leaves it folded');
 });
 
-test('Show more doubles the recent project page and folding resets it', () => {
+test('Show more fills a short recent page to five before doubling; folding resets it', () => {
   const { cx, state, view, flat, byId } = workspace();
   const folder = '/saved', now = Date.now();
-  const sessions = Array.from({length:16}, (_,i)=>({id:'s'+i,kind:'codex',title:'Note '+i,
-    at:i<7 ? now-i : 100-i, cwd:folder, project:folder}));
-  state.set(KEY,{...state.get(KEY),opened:{'closed:/saved':true},
+  const sessions = Array.from({length:16}, (_,i)=>({id:'s'+i,kind:'codex',title:'Note '+i,cwd:folder,project:folder}));
+  state.set(KEY,{...state.get(KEY),opened:{'closed:/saved':true},historyPins:{s15:true},
     picks:{projects:{[folder]:true},sessions:Object.fromEntries(sessions.map(s=>[s.id,true]))}});
   view.sessions.setIndex({projects:[{folder,name:'Saved'}],sessions,running:{},links:{}});
   const draw = () => flat(view.render(cx));
   const click = id => byId(draw(),id).attrs.on_click({},cx);
   const count = () => draw().filter(n=>n?.attrs?.id?.startsWith('history-s')).length;
-  assert.equal(count(),7);
-  assert(draw().includes('Show 7 more of 9'));
-  click('more-closed:/saved');
-  assert.equal(count(),14);
-  assert(draw().includes('Show 2 more'));
-  click('closed:/saved');
-  click('closed:/saved');
-  assert.equal(count(),7);
+  for (const [recent, pages] of [[0,[5,10,16]], [2,[5,10,16]], [4,[5,10,16]], [5,[10,16]], [7,[14,16]]]) {
+    sessions.forEach((s,i)=>{s.at = i<recent ? now-i : 100-i;});
+    assert.equal(count(),recent);
+    assert(!byId(draw(),'history-s15'),'old project pins do not extend the recent page');
+    let shown = recent;
+    for (const next of pages) {
+      const rest = sessions.length-shown;
+      const label = next < sessions.length ? `Show ${next-shown} more of ${rest}` : `Show ${rest} more`;
+      assert(flat(byId(draw(),'more-closed:/saved')).includes(label),label);
+      click('more-closed:/saved');
+      shown = next;
+      assert.equal(count(),shown);
+    }
+    assert(!byId(draw(),'more-closed:/saved'));
+    click('closed:/saved');
+    click('closed:/saved');
+    assert.equal(count(),recent);
+  }
   view.archiveProject(folder,true);
   click('section-archived');
   assert.equal(count(),5,'archived projects keep their original page size');
+  assert(byId(draw(),'history-s15'),'archived projects still show pins first');
 });
 
 test('A saved row dropped below a full page of section history stays visible', () => {

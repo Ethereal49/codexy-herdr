@@ -16,11 +16,11 @@ test('Close keeps the conversation in its project or selected section', async ()
   cfg.picks = {projects:{'/elsewhere':true},sessions:{other:true, left:true}};
   cfg.places = {'/elsewhere':'later'};
   state.set(KEY,cfg);
-  const saved = (id,kind,project=folder) => ({id,kind,cwd:folder,project,title:'Saved '+id,at:100});
+  const saved = (id,kind,project=folder) => ({id,kind,cwd:folder,project,title:'Saved '+id,at:Date.now()-1000});
   const index = {projects:[{folder,name:'Repo'},{folder:'/elsewhere',name:'Other'}],sections:[],links:{},
     sessions:[saved('first','claude'),saved('left','pi'),saved('right','agy'),saved('other','codex'),
       saved('last','codex','/elsewhere'),saved('unrelated','claude')],running:{first:[1],left:[3],right:[4]}};
-  sp.splice(0,sp.length,{id:'a',folder,name:'Repo',active:true,tabs:[{id:'one',named:true,name:'My notes',changed_at:500},{id:'pair',panes:2},{id:'last-tab'},{id:'shell'}]});
+  sp.splice(0,sp.length,{id:'a',folder,name:'Repo',active:true,tabs:[{id:'one',named:true,name:'My notes',changed_at:Date.now()},{id:'pair',panes:2},{id:'last-tab'},{id:'shell'}]});
   ps.splice(0,ps.length,...['one','shell','pair','pair','last-tab'].map((tab,i)=>({tab,terminal:'t'+(i+1),pane:'p'+(i+1),cwd:folder})));
   ui.terms = ps.map((p,i)=>({address:p.terminal,state:'live',pid:i+1,foreground:{pid:i+1,argv:[['claude','zsh','pi','agy','codex'][i]]}}));
   ui.list = ps.filter(p=>p.tab!=='shell').map(p=>agentOf(p.terminal,p.pane,p.tab,'idle','Live '+p.terminal,{name:'Agent',agent:true}));
@@ -143,7 +143,7 @@ test('A restarted tab follows its current thread without reusing its launch iden
   const { ui, cx, state, store, sp, ps, agentOf, Main, SectionTabs, toggleActivity, screen, flat, byId, presence, fired } = workspace();
   ui.inputProps={}; state.clear(); store.clear(); ui.inputValue='';
   const cfg=defaults(), cwd='/repo';
-  const saved=(n,title)=>({id:String(n).repeat(8)+'-aaaa-4222-8888-00000000000'+n,kind:'codex',title,cwd,project:cwd,at:200,cliCreated:150});
+  const saved=(n,title)=>({id:String(n).repeat(8)+'-aaaa-4222-8888-00000000000'+n,kind:'codex',title,cwd,project:cwd,at:Date.now(),cliCreated:150});
   const digest=saved(1,'Morning digest'), fix=saved(2,'Repair the sidebar'), fresh=saved(3,'Remove demo extension');
   const name=digest.id.replaceAll('-',''), tab='tb'+name, program={key:'codex',name:'Codex',agent:true,icon:'icons/codex.svg'};
   const index={sessions:[digest,fix,fresh],projects:[{folder:cwd,name:'Repo'}],sections:[],links:{},running:{[fix.id]:[11,1]}};

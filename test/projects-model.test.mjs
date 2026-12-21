@@ -606,10 +606,11 @@ test('Filing a session moves its row, not the native tab', () => {
 test('The first project page includes active tabs and respects explicit order', () => {
   const tabs = [2, 17, 20].map(at=>({tab:{id:'tab'+at},at}));
   const saved = Array.from({length:12},(_,i)=>({id:'old'+i,at:i,pinned:i===0}));
-  const recent = projectFeed(tabs,saved,{at:s=>s.at,order:['old0','old9','tab17']});
+  const now = 3 * 86400000 + 9;
+  const recent = projectFeed(tabs,saved,{now,at:s=>s.at,order:['old0','old9','tab17']});
   assert.deepEqual(recent.rows.map(r=>r.key),['old9','tab17','tab20','old11','old10']);
   assert.equal(recent.more,10);
-  assert.equal(projectFeed([],saved,{at:s=>s.at}).rows.length,5);
+  assert.deepEqual(projectFeed([],saved,{now:now+3}),{rows:[],more:12});
   assert.deepEqual(['study-abroad-web','ThumbGlance','新项目'].map(initials),['SA','TG','新项']);
 });
 
@@ -624,9 +625,9 @@ test('The first project page reaches the last session active in the past 72 hour
     {id:'boundary', at:cutoff}, {id:'older', at:cutoff-1},
   ];
   const page = projectFeed(tabs, saved, {now, at:s=>s.at});
-  assert.deepEqual(page.rows.map(r=>r.key), ['pin','live','resumed','closed','today','yesterday','boundary']);
-  assert.equal(page.more, 1);
+  assert.deepEqual(page.rows.map(r=>r.key), ['live','resumed','closed','today','yesterday','boundary']);
+  assert.equal(page.more, 2);
   const quiet = projectFeed([], saved.slice(3), {now});
-  assert.equal(quiet.rows.length, 4);
-  assert.equal(quiet.more, 0);
+  assert.deepEqual(quiet.rows.map(r=>r.key), ['today','yesterday','boundary']);
+  assert.equal(quiet.more, 1);
 });
