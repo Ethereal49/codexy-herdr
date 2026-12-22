@@ -3,7 +3,7 @@ import { placeOf } from '../model.mjs';
 import { resumeFlag } from './identity.mjs';
 import { projectsOf } from './history.mjs';
 
-export const resumeArgv = (s, args = []) => [s.kind, ...args, resumeFlag[s.kind], s.id];
+export const resumeArgv = ({ kind, id }) => [kind, ...(kind === 'claude' ? CLAUDE_ARGS : []), resumeFlag[kind], id];
 
 const slotName = (id, slot) => {
   const compact = id.replaceAll('-', '');
@@ -29,8 +29,11 @@ export function managedId(k) {
   if (typeof id !== 'string' || !id || k.state !== 'live' || k.address.includes('/') ||
       !Number.isInteger(slot) || slot < 0 || slot > 0xfff || k.name !== slotName(id,slot) ||
       (slot && k.labels['herdr.tab'] !== 'tb' + k.name)) return null;
-  const argv = k.argv;
-  return argv?.length === 3 && argv[2] === id && Object.hasOwn(resumeFlag, argv[0]) && argv[1] === resumeFlag[argv[0]] ? id : null;
+  const argv = k.argv, kind = argv?.[0];
+  if (!Array.isArray(argv) || typeof kind !== 'string' || !Object.hasOwn(resumeFlag, kind)) return null;
+  // Older history tabs started without profile arguments.
+  const expected = argv.length === 3 ? [kind, resumeFlag[kind], id] : resumeArgv({ kind, id });
+  return argv.length === expected.length && expected.every((arg,i) => argv[i] === arg) ? id : null;
 }
 
 export function conversationArgs(s, space, tab, slot = 0) {
@@ -67,7 +70,7 @@ export function openProject(project, config) {
   return { adding: { [project.folder]: placeOf(config, project.folder) }, commands: [['space.new', { name: project.name, folder: project.folder, machine: '' }]] };
 }
 export function openSession(s, { config, index, homes }) {
-  const argv = resumeArgv(s, s.kind === 'claude' ? CLAUDE_ARGS : []);
+  const argv = resumeArgv(s);
   const tab = s.title.slice(0, 60), home = homes.get(s.project);
   if (home) return { commands: [['space.select', { id: home }], ['tab.new', { space: home, folder: s.cwd, name: tab, argv }]] };
   const project = projectsOf(index, config).find(p => p.folder === s.project);

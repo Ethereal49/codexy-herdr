@@ -10,7 +10,7 @@ import {
   agentName, kidStatus, subTree, topStatus, duration, RANK, canon,
   rootOf, placeOf,
 } from '../mods/codexy-projects/model.mjs';
-import { KEY } from '../mods/codexy-projects/profile.mjs';
+import { KEY, CLAUDE_ARGS } from '../mods/codexy-projects/profile.mjs';
 import { homesOf, keepClosed, withHistory } from '../mods/codexy-projects/sessions/history.mjs';
 import { resolveSessions } from '../mods/codexy-projects/sessions/identity.mjs';
 import {
@@ -188,6 +188,27 @@ test('Launch dedicated resume terminals and protect interactive prompts', () => 
   const rowsInActivity = activityGroups(open,{now:Date.now(),ps:[],terminals:[{...k,turn:0}]}).flatMap(g=>g.items);
   assert.equal(rowsInActivity.length,1);
   assert.equal(rowsInActivity[0].at,10,'browsing without sending does not bump activity');
+});
+
+test('Claude history and direct opens share the profile without losing existing terminals', t => {
+  const s = {id:'old',kind:'claude',cwd:'/repo',project:'/repo',title:'Saved'};
+  const managed = argv => managedId({address:'t1',state:'live',name:s.id,labels:{[KEY]:s.id},argv});
+  const plain = ['claude','--resume',s.id];
+  const configured = ['claude','--permission-mode','plan','--resume',s.id];
+  assert.equal(managed(configured),null);
+  CLAUDE_ARGS.push('--permission-mode','plan');
+  t.after(() => CLAUDE_ARGS.splice(-2));
+
+  const cmd = conversationArgs(s,'space','tab');
+  assert.deepEqual(cmd.slice(cmd.indexOf('--')+1),configured);
+  assert.deepEqual(openSession(s,{homes:new Map([[s.project,'space']])}).commands.at(-1)[1].argv,configured);
+  assert.equal(managed(configured),s.id);
+  assert.equal(managed(plain),s.id);
+  assert.equal(managed([...configured,'extra']),null);
+  assert.equal(managed([...configured.slice(0,-1),'other']),null);
+  assert.equal(managed(['claude','--permission-mode','default','--resume',s.id]),null);
+  assert.deepEqual(resumeArgv({...s,kind:'codex'}),['codex','resume',s.id]);
+  assert.equal(managed(['codex',...CLAUDE_ARGS,'resume',s.id]),null);
 });
 
 test('Live agents stay reachable when their saved project is archived or no longer listed', () => {
