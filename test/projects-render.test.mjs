@@ -10,22 +10,33 @@ test('Tab drag previews the insertion edge and drops only at the indicated posit
   state.set(key,{open,closed:[]});
   ui.inputProps = {mode:'section-tabs'};
   const strip = screen();
+  strip.available = 606;
   const draw = () => flat(strip.render(cx));
   const hit = id => byId(draw(),'tab-'+id);
   const down = id => hit(id).attrs.on_left_down[1]({position:{x:10,y:15}},cx);
   const move = (id,x) => hit(id).attrs.on_mouse_move({
     pressed_button:'left',position:{x:400+x,y:15},local_position:{x},bounds:{width:200}
   },cx);
-  const marker = id => byId(flat(hit(id)),'drop-edge');
+  const marker = () => byId(draw(),'drop-edge');
   const release = id => hit(id).attrs.on_mouse_up[1]({},cx);
   down('tab');
   move('shell',30);
-  assert(!marker('shell'),'no marker for the current position');
+  assert(!marker(),'no marker for the current position');
+  move('shell',170);
+  const gap = marker().attrs.left;
+  assert.equal(gap + 1,404.5,'centered between 200px tabs with 3px gaps');
   move('split',30);
-  assert('left' in marker('split').attrs && flat(marker('split')).includes('▼'));
+  assert.equal(marker().attrs.left,gap,'same gap from either side');
+  assert.equal(marker().items.length,0,'single line without an extra glyph');
+  assert.equal(draw().filter(n => n?.attrs?.id==='drop-edge').length,1);
+  strip.available = 403;
+  strip.scroll.offset = () => ({x:203});
+  assert.equal(marker().attrs.left,gap-203,'scrolling one tab shifts the line by one tab');
+  strip.scroll.offset = () => ({x:0});
+  strip.available = 606;
   assert.equal(hit('tab').attrs.opacity,0.5);
   move('split',170);
-  assert('right' in marker('split').attrs);
+  assert.equal(marker().attrs.left,604,'the line stays visible at the right edge');
   assert.deepEqual(state.get(key).open,open,'preview does not commit');
   move('split',25);
   release('split');
@@ -45,7 +56,7 @@ test('Tab drag previews the insertion edge and drops only at the indicated posit
   state.set(key,{open,closed:[],pinned:['shell','split']});
   down('shell');
   move('split',180);
-  assert('right' in marker('split').attrs);
+  assert.equal(marker().attrs.left + 1,220.5,'after two compact pins');
   move('tab',30);
   assert(!byId(draw(),'drop-edge'),'no drop across the pin boundary');
   move('split',180);

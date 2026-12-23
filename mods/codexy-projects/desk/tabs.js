@@ -44,7 +44,7 @@ export function closeTab(id, uncertain = false) {
 
 const stripKey = KEY + '.sessionTabs';
 const stripState = () => shared(stripKey) ?? { open: [], closed: [] };
-const PIN_WIDTH = 108, ROW_HEIGHT = 46;
+const PIN_WIDTH = 108, ROW_HEIGHT = 46, TAB_GAP = 3;
 
 function setOpen(id, show) {
   const state = stripState();
@@ -172,7 +172,7 @@ export default class SectionTabs {
     const slot = index + (after ? 1 : 0);
     const target = from.pinned === pinned && slot !== from.index && slot !== from.index + 1 ? id : null;
     if (from.dragging && from.target === target && from.after === after) return;
-    Object.assign(from, { dragging:true, target, after });
+    Object.assign(from, { dragging:true, target, after, slot });
     cx.notify();
   }
 
@@ -273,17 +273,27 @@ export default class SectionTabs {
     // Keep whole tabs in view when zooming or resizing the sidebar.
     const available = this.available ?? 242;
     // Reserve one full session slot even when pins overflow.
-    const fixed = Math.min(pinCount, Math.max(0, Math.floor((available + 3 - 189) / (PIN_WIDTH + 3))));
-    const remaining = available + 3 - fixed * (PIN_WIDTH + 3);
+    const fixed = Math.min(pinCount, Math.max(0, Math.floor((available + TAB_GAP - 189) / (PIN_WIDTH + TAB_GAP))));
+    const remaining = available + TAB_GAP - fixed * (PIN_WIDTH + TAB_GAP);
     const scrollSlots = Math.max(1, Math.floor(remaining / 189));
     const count = Math.max(1, Math.min(scrollSlots, shown.length - fixed));
-    const width = Math.floor(remaining / count) - 3;
+    const width = Math.floor(remaining / count) - TAB_GAP;
     const tabWidth = shown.length - fixed > scrollSlots ? width : Math.min(242, width);
+    const drag = this.pressed;
+    // Both halves bordering a gap point to the same line, outside the tab borders.
+    const dropLine = () => {
+      const pins = Math.min(drag.slot, pinCount);
+      const x = pins * (PIN_WIDTH + TAB_GAP) + (drag.slot - pins) * (tabWidth + TAB_GAP);
+      const targetIndex = drag.after ? drag.slot - 1 : drag.slot;
+      const offset = targetIndex < fixed ? 0 : this.scroll.offset().x;
+      return div().id('drop-edge').absolute().top(11).bottom(11).w(2).rounded(1).bg(t.accent)
+        .left(Math.max(0, Math.min(available - 2, x - offset - TAB_GAP / 2 - 1)));
+    };
     const scrollIndex = active - fixed;
     const resized = tabWidth !== this.tabWidth || scrollSlots !== this.scrollSlots;
     if (!overlay && scrollIndex >= 0 && (selected !== this.selected || scrollIndex !== this.selectedIndex || resized)) {
       const first = Math.max(0, scrollIndex - scrollSlots + 1);
-      const alignLeft = fixed === pinCount && resized && this.tabWidth && this.scroll.offset().x > first * (tabWidth + 3);
+      const alignLeft = fixed === pinCount && resized && this.tabWidth && this.scroll.offset().x > first * (tabWidth + TAB_GAP);
       this.scroll.scroll_to_item(alignLeft ? first : scrollIndex);
     }
     this.selected = selected;
@@ -325,10 +335,7 @@ export default class SectionTabs {
         else SectionTabs.select(tab.id);
       };
       if (overlay) return row.on_click(e => { closeOverlay(overlay); activate(e?.modifiers?.alt); });
-      const drag = this.pressed;
       if (drag?.dragging && drag.id === tab.id) row.opacity(0.5);
-      if (drag?.target === tab.id) row.child(div().id('drop-edge').absolute().top(-1).text_size(11).text_color(t.accent)
-        .when(drag.after, el => el.right(3)).when(!drag.after, el => el.left(3)).child('▼'));
       row.on_mouse_down('left', (e, cx) => {
         stop(e, cx);
         this.pressed = { id: tab.id, index:i, pinned, origin:e.position, preview: e.modifiers?.alt };
@@ -379,7 +386,7 @@ export default class SectionTabs {
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_size_change((size, cx) => { this.width = size.width / settings().zoom; cx.notify(); })
       .on_scroll_wheel(e => this.wheel(e, shown, active))
-      .child(h_flex().id('session-strip').flex_1().min_w(0).h_full().items_center().gap(3)
+      .child(h_flex().id('session-strip').relative().flex_1().min_w(0).h_full().items_center().gap(TAB_GAP)
         .on_hover((on,cx) => { if (!on) this.endDrag(cx); })
         .when(this.pressed?.dragging, el => el.on_window_mouse_up('left', ({local_position:p, bounds:b},cx) => {
           this.endDrag(cx, p && b && p.x >= 0 && p.x < b.width && p.y >= 0 && p.y < b.height);
@@ -389,8 +396,9 @@ export default class SectionTabs {
           cx.notify();
         })
         .children(shown.slice(0, fixed).map(item))
-        .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scroll().track_scroll(this.scroll)
-          .children(shown.slice(fixed).map((row, i) => item(row, i + fixed)))))
+        .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(TAB_GAP).overflow_x_scroll().track_scroll(this.scroll)
+          .children(shown.slice(fixed).map((row, i) => item(row, i + fixed))))
+        .when(drag?.target, el => el.child(dropLine())))
       .when(shown.length > 1 || hidden.length > 0, el => el.child(button('tab-list', svg('mods/workspace-chrome/chevron-down.svg').size(14), () => {
         const rows = shown.length * ROW_HEIGHT + (hidden.length ? (1 + hidden.length) * 30 : 0);
         const maxRows = Math.max(1, Math.min(9, Math.floor((globalThis.window.viewport_size().height / settings().zoom - 94) / ROW_HEIGHT)));
