@@ -16,14 +16,16 @@ test('Tab drag previews the insertion edge and drops only at the indicated posit
   const move = (id,x) => hit(id).attrs.on_mouse_move({
     pressed_button:'left',position:{x:400+x,y:15},local_position:{x},bounds:{width:200}
   },cx);
-  const line = id => byId(flat(hit(id)),'drop-edge');
+  const marker = id => byId(flat(hit(id)),'drop-edge');
   const release = id => hit(id).attrs.on_mouse_up[1]({},cx);
   down('tab');
+  move('shell',30);
+  assert(!marker('shell'),'no marker for the current position');
   move('split',30);
-  assert.equal(line('split').attrs.left,0);
+  assert('left' in marker('split').attrs && flat(marker('split')).includes('▼'));
   assert.equal(hit('tab').attrs.opacity,0.5);
   move('split',170);
-  assert.equal(line('split').attrs.right,0);
+  assert('right' in marker('split').attrs);
   assert.deepEqual(state.get(key).open,open,'preview does not commit');
   move('split',25);
   release('split');
@@ -35,10 +37,15 @@ test('Tab drag previews the insertion edge and drops only at the indicated posit
   assert(!byId(draw(),'drop-edge'));
   release('shell');
   assert.deepEqual(state.get(key).open,['shell','tab','split']);
+  down('split');
+  move('shell',20);
+  byId(draw(),'session-strip').attrs.on_window_mouse_up[1]({local_position:{x:80,y:95},bounds:{width:700,height:56}},cx);
+  assert(!byId(draw(),'drop-edge') && !hit('split').attrs.opacity);
+  assert.deepEqual(state.get(key).open,['shell','tab','split']);
   state.set(key,{open,closed:[],pinned:['shell','split']});
   down('shell');
   move('split',180);
-  assert.equal(line('split').attrs.right,0);
+  assert('right' in marker('split').attrs);
   move('tab',30);
   assert(!byId(draw(),'drop-edge'),'no drop across the pin boundary');
   move('split',180);

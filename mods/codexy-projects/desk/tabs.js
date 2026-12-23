@@ -163,13 +163,14 @@ export default class SectionTabs {
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
   }
 
-  dragOver(id, pinned, e, cx) {
+  dragOver(id, index, pinned, e, cx) {
     const from = this.pressed;
     if (!from) return;
     if (e.pressed_button !== 'left') return this.endDrag(cx);
     if (!from.dragging && Math.hypot(e.position.x - from.origin.x, e.position.y - from.origin.y) < 5) return;
-    const target = from.pinned === pinned && id !== from.id ? id : null;
     const after = e.local_position.x > e.bounds.width / 2;
+    const slot = index + (after ? 1 : 0);
+    const target = from.pinned === pinned && slot !== from.index && slot !== from.index + 1 ? id : null;
     if (from.dragging && from.target === target && from.after === after) return;
     Object.assign(from, { dragging:true, target, after });
     cx.notify();
@@ -326,14 +327,13 @@ export default class SectionTabs {
       if (overlay) return row.on_click(e => { closeOverlay(overlay); activate(e?.modifiers?.alt); });
       const drag = this.pressed;
       if (drag?.dragging && drag.id === tab.id) row.opacity(0.5);
-      if (drag?.target === tab.id) row.child(div().id('drop-edge').absolute().top(5).bottom(5).w(2).rounded(1).bg(t.accent)
-        .when(drag.after, el => el.right(0)).when(!drag.after, el => el.left(0))
-        .child(div().absolute().left(-2).top(-2).size(6).rounded(3).bg(t.accent)));
+      if (drag?.target === tab.id) row.child(div().id('drop-edge').absolute().top(-1).text_size(11).text_color(t.accent)
+        .when(drag.after, el => el.right(3)).when(!drag.after, el => el.left(3)).child('▼'));
       row.on_mouse_down('left', (e, cx) => {
         stop(e, cx);
-        this.pressed = { id: tab.id, pinned, origin:e.position, preview: e.modifiers?.alt };
+        this.pressed = { id: tab.id, index:i, pinned, origin:e.position, preview: e.modifiers?.alt };
         if (e.click_count === 2) run('tab.rename', { id: tab.id });
-      }).on_mouse_move((e,cx) => this.dragOver(tab.id, pinned, e, cx))
+      }).on_mouse_move((e,cx) => this.dragOver(tab.id, i, pinned, e, cx))
       .on_mouse_up('left', (_e,cx) => {
         const from = this.pressed;
         this.endDrag(cx, from?.target === tab.id);
@@ -381,7 +381,9 @@ export default class SectionTabs {
       .on_scroll_wheel(e => this.wheel(e, shown, active))
       .child(h_flex().id('session-strip').flex_1().min_w(0).h_full().items_center().gap(3)
         .on_hover((on,cx) => { if (!on) this.endDrag(cx); })
-        .on_mouse_up('left', (_e,cx) => this.endDrag(cx, true))
+        .when(this.pressed?.dragging, el => el.on_window_mouse_up('left', ({local_position:p, bounds:b},cx) => {
+          this.endDrag(cx, p && b && p.x >= 0 && p.x < b.width && p.y >= 0 && p.y < b.height);
+        }))
         .on_size_change((size, cx) => {
           this.available = size.width / settings().zoom;
           cx.notify();
