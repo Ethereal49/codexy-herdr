@@ -3,7 +3,7 @@ import { v_flex, h_flex } from 'gpui-base';
 import {
   spaces, panes, agents, terminals, focused, setAgentOrder, readTextFile,
   appHome, theme, run, shared, openOverlay, pickFolder, notify,
-  layout, nextCommand,
+  layout, nextCommand, props, machines,
 } from 'herdr';
 import { MOD, KEY, SCHEDULES } from '../profile.mjs';
 import { homeSection, projectFolder, sessionLead, sessionName, agentName, RANK, canon, rootOf, placeOf } from '../model.mjs';
@@ -12,9 +12,9 @@ import { projectsOf, homesOf } from '../sessions/history.mjs';
 import { openSession } from '../sessions/launch.mjs';
 import { clearImport } from '../dialogs/selection.mjs';
 import { config, save, SORTS, projectFolders, mark, shareMap } from '../preferences.js';
-import { STATUS_WORD, icon, toolButton, statusBadge } from '../widgets.js';
+import { dialogButton, STATUS_WORD, icon, toolButton, statusBadge } from '../widgets.js';
 import { recordPulse } from '../desk/pulse.js';
-import SectionTabs, { focus } from '../desk/tabs.js';
+import SectionTabs, { focus, isProjectPage, addProjectPage } from '../desk/tabs.js';
 import { deskPage, openInbox, openSchedules, toggleHome, sidebarWidth, toggleSidebar, toggleActivity } from '../desk/pages.js';
 import { AgentTitles } from '../sessions/titles.js';
 import { popup, nameDialog, importDialog, addFolder, addProject, newSession, openPreview } from '../dialogs/open.js';
@@ -26,7 +26,38 @@ import { sectionRows, archivedRows } from './sections.js';
 import { renderRail } from './rail.js';
 
 
+export class ProjectHome {
+  render() {
+    const t = theme(), s = spaces().find(s => s.id === props().project);
+    if (!s) return div();
+    const folder = config().folders[s.id] || s.folder;
+    return v_flex().size_full().items_center().justify_center().gap(10).bg(t.background)
+      .child(icon('folder', 28).text_color(t.dim))
+      .child(div().max_w(460).truncate().text_size(22).font_semibold().text_color(t.foreground).child(s.name))
+      .child(div().max_w(460).truncate().text_size(13).text_color(t.muted).tooltip(folder).child(folder))
+      .child(dialogButton(t, 'project-new-session', 'New session', true, true,
+        () => popup({ mode:'new-session', project:s.id, folder })).mt(10));
+  }
+}
+
 export default class Sidebar extends Workspaces {
+  // Herdr removes a space with its last tab, even on process exit. Keep a non-terminal page behind it.
+  checkNew(cx) {
+    super.checkNew(cx);
+    if (!machines().some(m => !m.name && m.layout === 'ready')) return;
+    const ps = panes(), pending = new Set();
+    for (const w of spaces()) {
+      if (w.machine) continue;
+      if (w.tabs.length === 1 && ps.some(p => p.tab === w.tabs[0].id && p.terminal)) {
+        pending.add(w.id);
+        if (!this.pendingPages?.has(w.id)) addProjectPage(w.id);
+      }
+      for (const tab of w.tabs) {
+        if (!tab.active && !tab.settled && isProjectPage(tab, ps)) run('tab.settle', { id:tab.id });
+      }
+    }
+    this.pendingPages = pending;
+  }
   init(p, cx) {
     super.init(p, cx);
     this.titles = new AgentTitles();
@@ -65,6 +96,13 @@ export default class Sidebar extends Workspaces {
         else if (command === 'new-section') nameDialog({});
         else if (command === 'import') importDialog();
         else if (command === 'clear-import') this.clearAll();
+        else if (command === 'close-tab' || command === 'close-pane') {
+          const tab = spaces().find(s => s.active)?.tabs.find(t => t.active);
+          if (tab && !isProjectPage(tab, panes())) {
+            if (command === 'close-pane' && tab.panes > 1) run('pane.close');
+            else SectionTabs.close(tab.id);
+          }
+        }
         else if (command.startsWith('close-session-')) this.sessions.refreshIndex(cx, command.slice(14));
         else if (command === 'refresh') this.sessions.refreshIndex(cx);
         else if (command === 'browse') this.browse(cx);
@@ -275,12 +313,16 @@ export default class Sidebar extends Workspaces {
       if (!config().activity && sidebarWidth(layout()) >= 160) return this.sidebar(this.snapshot);
       this.pointer.endDrag(cx);
     }
-    const t = theme(), now = Date.now(), ordered = this.ordered();
+    const t = theme(), now = Date.now(), raw = panes(), ordered = this.ordered();
+    for (const row of ordered) {
+      const w = row.w;
+      if (!w.machine) row.w = { ...w, tabs:w.tabs.filter(tab => !isProjectPage(tab, raw)) };
+    }
     this.adopt(ordered);
     const c = config();
     if (Boolean(c.activity) !== Boolean(this.snapshot?.activity)) this.pointer.hovered = null;
     this.syncColors();
-    const live = agents(), terms = terminals(), raw = panes();
+    const live = agents(), terms = terminals();
     const visible = new Set(raw.map(p => p.terminal));
     const bound = this.sessions.reconcile(c, terms, visible);
     const titled = this.sessions.sessionPanes(raw, terms, c);

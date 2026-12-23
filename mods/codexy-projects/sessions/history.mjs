@@ -21,7 +21,7 @@ export function homesOf(rows, index, folderOf, config) {
   return homes;
 }
 // Transfer a departed tab's position to its conversation IDs, not its folder's other sessions.
-export function keepClosed(c, index, { tab, space, folder, section, ids, name, at }) {
+export function keepClosed(c, index, { tab, space, folder, section, ids, name, at, partial }) {
   const valid = id => c.sections.some(s => s.id === id);
   const keep = index.sessions.filter(s => ids.includes(s.id) && !(c.archived?.sessions?.[s.id] ?? s.archived));
   if (!keep.length) return false;
@@ -49,6 +49,7 @@ export function keepClosed(c, index, { tab, space, folder, section, ids, name, a
     (c.places ??= {})[project] = section;
     (c.opened ??= {})['closed:' + project] = !c.folded[space];
   }
+  if (partial) return true;
   if (c.filedTabs) delete c.filedTabs[tab];
   const saved = ids.filter(id => keep.some(s => s.id === id));
   const replace = (list, key, keys) => {

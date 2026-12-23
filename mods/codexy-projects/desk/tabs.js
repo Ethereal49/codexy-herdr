@@ -20,6 +20,27 @@ function find(node, id) {
   return null;
 }
 
+export const isProjectPage = (tab, ps) => tab.panes === 1 && ps.some(p => p.tab === tab.id && p.mod === MOD);
+
+export function addProjectPage(space) {
+  run('tab.new', { space, name:'Project', mod:MOD, props:{mode:'project-home',project:space}, focus:false });
+}
+
+export function closeTab(id, uncertain = false) {
+  const space = spaces().find(w => w.tabs.some(t => t.id === id));
+  if (!space) return;
+  const ps = panes();
+  const last = !space.machine && space.tabs.every(t => t.id === id || isProjectPage(t, ps));
+  if (!uncertain && !last) return run('tab.close', { id });
+  if (last && space.tabs.length === 1) addProjectPage(space.id);
+  openOverlay({ mod:'confirm', kind:'dialog', width:420, height:175, props:{
+    title:uncertain ? 'Close without a sidebar entry?' : 'Close session?',
+    detail:uncertain ? 'Herdr could not match a session to its history. It may disappear from the sidebar. Cancel to keep the tab open.'
+      : 'This ends the session’s terminals. The project stays open.',
+    command:{name:'tab.close',args:{id}},
+  } });
+}
+
 const stripKey = KEY + '.sessionTabs';
 const stripState = () => shared(stripKey) ?? { open: [], closed: [] };
 
@@ -98,22 +119,24 @@ export default class SectionTabs {
       props: { mode: 'tab-menu', target: { id, space, ...(address ? { address } : {}) } } });
   }
 
+  static close(id) {
+    const saved = shared(KEY + '.sessions') ?? {};
+    const local = agents().some(a => a.tab === id && !a.address.includes('/')) ||
+      panes().some(p => p.tab === id && (p.program?.agent || saved[p.terminal]) && p.terminal && !p.terminal.includes('/'));
+    if (local) run(MOD + '.close-session-' + id);
+    else closeTab(id);
+  }
+
   static sessionMenu({ id, space }, { root, item, line, done }) {
     const { hidden, toggle } = SectionTabs.visibility(id);
     const count = panes().filter(p => p.tab === id).length;
     const close = count > 1 ? `Close session (${count} panes)` : 'Close session';
-    const end = () => {
-      const local = agents().some(a => a.tab === id && !a.address.includes('/')) ||
-        panes().some(p => p.tab === id && p.program?.agent && p.terminal && !p.terminal.includes('/'));
-      if (local) run(MOD + '.close-session-' + id);
-      else run('tab.close', { id });
-    };
     return root.child(item('rename-tab', 'Rename', done(() => run('tab.rename', { id })), 'square-pen'))
       .child(item('new-tab', 'New tab', done(() => SectionTabs.launch('tab.new', { space })), 'plus'))
       .child(item(hidden ? 'show-tab' : 'hide-tab', hidden ? 'Show in tab bar' : 'Hide from tab bar',
         done(toggle), hidden ? 'plus' : 'minus'))
       .child(line())
-      .child(item('close-session', close, done(end), 'x'));
+      .child(item('close-session', close, done(() => SectionTabs.close(id)), 'x'));
   }
 
   constructor() {

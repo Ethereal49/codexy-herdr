@@ -57,6 +57,7 @@ test('installs the complete layout beside existing settings and is safe to repea
   assert(existsSync(join(codex, 'skills/codexy-schedule/SKILL.md')));
   assert.deepEqual(read(), { ...keys, 'layout:codexy-herdr': {
     'cmd-shift-s': 'mod.open:codexy-schedules', 'cmd-alt-u': 'codexy-projects.activity', 'cmd-b': 'codexy-projects.sidebar',
+    'cmd-w':'codexy-projects.close-tab', 'cmd-shift-w':'codexy-projects.close-pane',
     'cmd-shift-t':'codexy-projects.restore', 'cmd-shift-u':'codexy-projects.unread',
     'cmd-ctrl-[':'codexy-projects.back', 'cmd-ctrl-]':'codexy-projects.forward',
   } });

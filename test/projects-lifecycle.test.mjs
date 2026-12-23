@@ -122,8 +122,10 @@ test('Close keeps the conversation in its project or selected section', async ()
   assert.equal(fired('codexy-projects.close-session-last-tab').length,1);
   await requestClose('last-tab');draw();
   assert.equal(side.sessions.sessionOf.t5,'last','refresh the identity of a new agent before closing');
-  assert.deepEqual(fired('tab.close').at(-1),['tab.close',{id:'last-tab'}]);
-  assert.deepEqual(read(),beforeCancel,'cancelling native confirmation keeps the project intact');
+  assert.equal(fired('tab.close').length,count);
+  assert.deepEqual(fired('overlay').at(-1)[1].props.command,{name:'tab.close',args:{id:'last-tab'}});
+  assert.equal(fired('overlay').at(-1)[1].props.title,'Close session?');
+  assert.deepEqual(read(),beforeCancel,'cancelling the session confirmation keeps the project intact');
   // A hidden window can finish loading its index without rendering a frame before native close.
   side=mount();
   await requestClose();
@@ -297,3 +299,67 @@ for (const protection of ['historyPins','unread','unread during lookup','removed
     assert.deepEqual(killed,[]);
   });
 }
+
+test('The last terminal can exit before its pane; the original project and its conversation survive', async () => {
+  const {ui,cx,sp,ps,view,flat,byId,fired,fullList,screen,state,presence} = workspace();
+  ui.list = fullList().slice(0,1);
+  sp[0].tabs.length = ps.length = 1;
+  ui.terms = [{address:'t1',pid:11,state:'live',foreground:{pid:12,argv:['codex']}}];
+  const saved = {id:'only',title:'Last session',kind:'codex',cwd:'/repo',project:null,at:Date.now()};
+  const index = {projects:[],sessions:[saved],running:{only:[12]},links:{}};
+  view.sessions.setIndex(index);
+  await view.sessions.readRunning(index.running);
+  const draw = (side=view) => flat(side.render(cx));
+  view.checkNew(cx); view.checkNew(cx); draw();
+  assert.deepEqual(fired('tab.new'),[['tab.new',{space:'a',name:'Project',mod:KEY,props:{mode:'project-home',project:'a'},focus:false}]]);
+  sp[0].tabs.push({id:'home',active:false,panes:1});
+  ps.push({tab:'home',pane:'page',terminal:null,mod:KEY});
+  view.checkNew(cx);
+  assert(!byId(draw(),'session-block-home'));
+  assert.deepEqual(fired('tab.settle').at(-1),['tab.settle',{id:'home'}]);
+  ui.list=[]; ui.terms=[];
+  await view.sessions.readRunning({});
+  draw();
+  sp[0].tabs.shift(); ps.shift(); sp[0].tabs[0].active=true;
+  const tree=draw();
+  assert(byId(tree,'project-a'));
+  assert(!byId(tree,'closed:/repo'));
+  assert.equal(fired('tab.new').length,1);
+  assert.equal(fired('space.close').length,0);
+  const restored=draw(screen());
+  const block=flat(byId(restored,'project-block:/repo'));
+  const history=byId(block,'history-only');
+  assert(history);
+  assert.equal(presence(history),undefined);
+  assert.equal(state.get(KEY).picks.sessions.only,true);
+  history.attrs.on_click({},cx);
+  assert.deepEqual(fired('overlay').at(-1)[1].props.spec.commands[1],['tab.new',{space:'a',folder:'/repo',name:saved.title,argv:['codex','resume','only']}]);
+  ui.inputProps={mode:'project-home',project:'a'};
+  const page=draw(screen());
+  assert(page.includes('Project A'));
+  byId(page,'project-new-session').attrs.on_click({},cx);
+  assert.equal(fired('overlay').at(-1)[1].props.project,'a');
+});
+
+test('Closing one pane or returning to the shell saves only the departed conversation', async () => {
+  const {ui,cx,sp,ps,view,flat,byId,state} = workspace();
+  sp[0].tabs = [sp[0].tabs[2]];
+  ps.splice(0,2);
+  const sessions = ['left','right'].map(id=>({id,title:id,kind:'codex',cwd:'/repo',at:Date.now()}));
+  ui.terms = ps.map((p,i)=>({address:p.terminal,pid:i+10,created_ms:20,state:'live',foreground:{pid:i+20,argv:['codex']}}));
+  const running={left:[20],right:[21]};
+  view.sessions.setIndex({projects:[],sessions,running});
+  await view.sessions.readRunning(running);
+  view.render(cx);
+  ps.shift(); ui.terms.shift(); sp[0].tabs[0].panes=1;
+  const first=flat(view.render(cx));
+  assert(byId(first,'history-left'));
+  assert(!state.get(KEY).picks.sessions.right);
+  ps[0].program={shell:true,name:'zsh'};
+  ui.terms[0].foreground={pid:11,argv:['zsh']};
+  await view.sessions.readRunning({});
+  const last=flat(view.render(cx));
+  assert(byId(last,'history-right'));
+  assert(byId(last,'session-split'),'the original shell stays usable');
+  assert.equal(byId(last,'project-block:/repo').items.filter(x=>x.attrs.id==='history-left').length,1);
+});

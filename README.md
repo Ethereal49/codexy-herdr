@@ -35,10 +35,12 @@ A **green dot** on the tool icon means open in Herdr, even if the agent is idle.
 | Click a session | Focus its terminal or resume its saved conversation. Opening it again selects the same tab. |
 | Option-click | Preview messages, an AGY summary or terminal output without resuming or marking the session read. Esc dismisses the preview. |
 | Click **×** | Hide the tab. The terminal keeps running. Click the row, use **Hidden from tab bar → Show** or press **Shift+Cmd+T** to restore the last hidden tab. |
-| Right-click → **Close session** | End the terminals. A matched local conversation stays in its project or the section you chose. Reopen it without importing it again. |
+| Right-click → **Close session** or press **Cmd+W** | End the tab’s terminals. A matched local conversation stays in its project or chosen section. Click it to resume. |
 | Choose **Archive** | Move the conversation to **Archived** in Herdr. The agent’s history stays intact. |
 
-If Herdr cannot match a conversation, choose **Cancel** to keep it open. Closing the last tab also requires confirmation. Plain shells and remote terminals have no local history row.
+Closing the last session leaves the local project open. Its **Project** page runs no terminal. Click **New session** to start again, or right-click the project and choose **Close project** to close it. **Cmd+Shift+W** closes just the focused pane in a split. Neither shortcut closes the project page.
+
+If Herdr cannot match a conversation, choose **Cancel** to keep it open. Plain shells and remote terminals have no local history row.
 
 - **Organize.** Add projects, sections and machines from **Herdr ⌄**. Expand a project without changing tabs. Only sessions active in the last 72 hours appear by default. With fewer than five, click **Show more** to reach five. From five onward, each click doubles the limit. Folding resets the list.
 - **Reorder.** Drag a project or session to the line above or below another row. Drop on a section heading to put it first. To return a session to its project, drop it in the center of the highlighted project heading. The terminal stays in its original folder. Dragging tabs changes only the tab strip.

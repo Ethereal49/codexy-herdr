@@ -10,11 +10,12 @@ import Home from './desk/home.js';
 import SectionTabs from './desk/tabs.js';
 import Inbox from './desk/inbox.js';
 import Navigator from './sidebar/navigator.js';
-import Sidebar from './sidebar/view.js';
+import Sidebar, { ProjectHome } from './sidebar/view.js';
 
 const screens = {
   brand: Navigation,
   'home-tab': HomeTab,
+  'project-home': ProjectHome,
   home: Home,
   'pr-inbox': Inbox,
   'section-tabs': SectionTabs,

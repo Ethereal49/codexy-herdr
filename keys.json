@@ -1,6 +1,8 @@
 {
   "layout:codexy-herdr": {
     "cmd-shift-s": "mod.open:codexy-schedules",
+    "cmd-w": "codexy-projects.close-tab",
+    "cmd-shift-w": "codexy-projects.close-pane",
     "cmd-b": "codexy-projects.sidebar",
     "cmd-ctrl-[": "codexy-projects.back",
     "cmd-ctrl-]": "codexy-projects.forward",

@@ -1,5 +1,6 @@
-import { spaces, machines, panes, agents, terminals, focused, exec, hc, run, setShared, openOverlay } from 'herdr';
+import { spaces, machines, panes, agents, terminals, focused, exec, hc, setShared } from 'herdr';
 import { MOD, KEY } from '../profile.mjs';
+import { closeTab } from '../desk/tabs.js';
 import { projectSection } from '../model.mjs';
 import { keepClosed } from './history.mjs';
 import { terminalKind, threadTitle, resolveSessions } from './identity.mjs';
@@ -14,7 +15,7 @@ export default class SessionIndex {
   constructor(ordered, cx) {
     this.ordered = ordered;
     this.index = JSON.parse(localStorage.getItem('import') ?? 'null');
-    this.running = this.index?.running ?? {};
+    this.running = {};
     this.states = {};
     this.here = {};
     this.sessionOf = {};
@@ -120,13 +121,7 @@ export default class SessionIndex {
       const mine = new Set(panes().filter(p => p.tab === closing).map(p => p.terminal));
       const uncertain = !missing || terminals().some(k => mine.has(k.address) &&
         (missing.has(k.address) || ((k.reported || k.turn > 0) && terminalKind(k) && !this.sessionOf[k.address])));
-      if (uncertain) {
-        openOverlay({ mod:'confirm', kind:'dialog', width:420, height:175, props:{
-          title:'Close without a sidebar entry?',
-          detail:'Herdr could not match a session to its history. It may disappear from the sidebar. Cancel to keep the tab open.',
-          command:{name:'tab.close',args:{id:closing}},
-        } });
-      } else run('tab.close', { id:closing });
+      closeTab(closing, uncertain);
     });
   }
   // An agent that just started isn't in the index yet, and can't be archived until it is.
@@ -136,35 +131,47 @@ export default class SessionIndex {
       && (this.asked[a.address] = (this.asked[a.address] ?? 0) + 1) <= 3);
     if (unknown.length || Date.now() - this.indexedAt > INDEX_EVERY) this.refreshIndex(cx);
   }
-  // A close request can be cancelled. Save only when the native tab actually leaves.
+  // A close request can be cancelled. Wait for the tab, pane or agent to leave.
   trackTabs(c, ps, rows = this.ordered()) {
     if (!this.index || !machines().some(m => !m.name && m.layout === 'ready')) return;
-    const next = new Map(), present = new Set();
+    const next = new Map(), present = new Map();
+    const live = new Map(terminals().filter(k => k.state === 'live').map(k => [k.address,k]));
     for (const w of spaces()) {
       if (w.machine) continue;
       const row = rows.find(r => r.w.id === w.id) ?? {w};
       for (const tab of w.tabs) {
-        present.add(tab.id);
         const prior = this.trackedTabs?.get(tab.id);
         const mine = ps.filter(p => p.tab === tab.id && p.terminal && !p.terminal.includes('/'));
-        const ids = mine.map(p => this.sessionOf[p.terminal]).filter(Boolean);
-        if (!ids.length) {
-          // The pane can leave one frame before its tab.
-          if (!mine.length && prior) next.set(tab.id, prior);
-          continue;
-        }
+        present.set(tab.id, mine);
+        // A tab can outlive all its panes for a frame.
+        if (!mine.length && prior) { next.set(tab.id, prior); continue; }
+        const owners = new Map();
         const selected = prior?.selected ?? new Set();
-        for (const id of ids) if (c.picks?.sessions?.[id]) selected.add(id);
+        for (const { terminal } of mine) {
+          const id = this.sessionOf[terminal] ?? (!live.has(terminal) && prior?.owners.get(terminal));
+          if (!id) continue;
+          owners.set(terminal, id);
+          if (c.picks?.sessions?.[id]) selected.add(id);
+        }
+        if (!owners.size) continue;
         const name = tab.named && mine.length === 1 && !mine[0].linkedTitle && tab.name !== mine[0].program?.name ? tab.name : null;
         next.set(tab.id, {tab:tab.id, space:w.id, folder:c.folders[w.id] || w.folder || mine[0].cwd,
-          section:projectSection(c,row,rows), ids, selected, name, at:tab.changed_at});
+          section:projectSection(c,row,rows), owners, selected, name, at:tab.changed_at});
       }
     }
     let changed = false;
     for (const [tab, prior] of this.trackedTabs ?? []) {
-      if (present.has(tab)) continue;
-      const ids = prior.ids.filter(id => !ps.some(p => p.terminal === this.here[id]) && (!prior.selected.has(id) || c.picks?.sessions?.[id]));
-      if (ids.length && keepClosed(c, this.index, { ...prior, ids })) changed = true;
+      const mine = present.get(tab);
+      if (mine && !mine.length) continue;
+      const ids = [];
+      for (const [address,id] of prior.owners) {
+        if (prior.selected.has(id) && !c.picks?.sessions?.[id]) continue;
+        if (ps.some(p => p.terminal === this.here[id])) continue;
+        const pane = mine?.find(p => p.terminal === address), k = live.get(address);
+        if (pane && !(pane.program?.shell && k?.foreground?.pid === k?.pid && k?.pid)) continue;
+        ids.push(id);
+      }
+      if (ids.length && keepClosed(c, this.index, { ...prior, ids, partial:!!mine })) changed = true;
     }
     this.trackedTabs = next;
     if (changed) save(c);
