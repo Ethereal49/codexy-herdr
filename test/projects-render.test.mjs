@@ -4,6 +4,50 @@ import { KEY } from '../mods/codexy-projects/profile.mjs';
 import { homeSection } from '../mods/codexy-projects/model.mjs';
 import { workspace } from './projects-fixture.mjs';
 
+test('Tab drag previews the insertion edge and drops only at the indicated position', () => {
+  const { ui, cx, state, screen, flat, byId, fired } = workspace();
+  const key = KEY+'.sessionTabs', open = ['tab','shell','split'];
+  state.set(key,{open,closed:[]});
+  ui.inputProps = {mode:'section-tabs'};
+  const strip = screen();
+  const draw = () => flat(strip.render(cx));
+  const hit = id => byId(draw(),'tab-'+id);
+  const down = id => hit(id).attrs.on_left_down[1]({position:{x:10,y:15}},cx);
+  const move = (id,x) => hit(id).attrs.on_mouse_move({
+    pressed_button:'left',position:{x:400+x,y:15},local_position:{x},bounds:{width:200}
+  },cx);
+  const line = id => byId(flat(hit(id)),'drop-edge');
+  const release = id => hit(id).attrs.on_mouse_up[1]({},cx);
+  down('tab');
+  move('split',30);
+  assert.equal(line('split').attrs.left,0);
+  assert.equal(hit('tab').attrs.opacity,0.5);
+  move('split',170);
+  assert.equal(line('split').attrs.right,0);
+  assert.deepEqual(state.get(key).open,open,'preview does not commit');
+  move('split',25);
+  release('split');
+  assert.deepEqual(state.get(key).open,['shell','tab','split']);
+  assert(!byId(draw(),'drop-edge') && !hit('tab').attrs.opacity);
+  down('split');
+  move('shell',20);
+  byId(draw(),'session-strip').attrs.on_hover(false,cx);
+  assert(!byId(draw(),'drop-edge'));
+  release('shell');
+  assert.deepEqual(state.get(key).open,['shell','tab','split']);
+  state.set(key,{open,closed:[],pinned:['shell','split']});
+  down('shell');
+  move('split',180);
+  assert.equal(line('split').attrs.right,0);
+  move('tab',30);
+  assert(!byId(draw(),'drop-edge'),'no drop across the pin boundary');
+  move('split',180);
+  release('split');
+  assert.deepEqual(state.get(key).pinned,['split','shell']);
+  assert.deepEqual(state.get(key).open,open);
+  assert.equal(fired('tab.select').length,0);
+});
+
 test('Pin tab keeps sessions after Home while ordinary tabs scroll', () => {
   const { ui, cx, state, sp, screen, flat, byId, fired, SectionTabs } = workspace();
   const mode = {mode:'section-tabs'};
@@ -35,6 +79,9 @@ test('Pin tab keeps sessions after Home while ordinary tabs scroll', () => {
   shell.active = false;
   assert.deepEqual(ids(flat(byId(draw(),'tab-scroll'))),['tab-tab','tab-shell']);
   assert(flat(hit('split')).some(n => n?.kind === 'mods/workspace-chrome/pin.svg'));
+  assert(hit('split').attrs.w < hit('tab').attrs.w);
+  assert(!flat(hit('split')).includes('Project A') && hit('split').attrs.tooltip.includes('Project A'));
+  assert(!byId(draw(),'close-split'));
   hit('shell').attrs.on_left_down[1]({},cx);
   hit('split').attrs.on_mouse_up[1]({},cx);
   choose('shell','Pin tab');
@@ -49,6 +96,29 @@ test('Pin tab keeps sessions after Home while ordinary tabs scroll', () => {
   assert.deepEqual(ids(draw()),['tab-shell','tab-tab','tab-split']);
   strip.available = 190;
   assert.deepEqual(ids(flat(byId(draw(),'tab-scroll'))),ids(draw()),'one slot must still reach every tab');
+});
+
+test('The tab list has a bounded scroll area with complete rows and hidden sessions', () => {
+  const { ui, cx, state, sp, ps, screen, flat, byId, fired } = workspace();
+  const open = ['tab','split'];
+  for (let i=0;i<12;i++) {
+    const id = 'extra'+i;
+    open.push(id);
+    sp[0].tabs.push({id,named:true,name:'Session '+i});
+    ps.push({tab:id,terminal:'extra'+i,pane:'pane'+i});
+  }
+  state.set(KEY+'.sessionTabs',{open,closed:['shell'],pinned:['split']});
+  ui.inputProps = {mode:'section-tabs'};
+  byId(flat(screen().render(cx)),'tab-list').attrs.on_click();
+  const spec = fired('overlay').at(-1)[1];
+  assert(spec.height > 0 && spec.height < open.length*46);
+  ui.inputProps = {...spec.props,overlay:'list'};
+  const list = byId(flat(screen().render(cx)),'open-tabs');
+  assert('overflow_y_scrollbar' in list.attrs && list.attrs.mode === 'always');
+  assert(flat(byId(flat(list),'tab-split')).includes('Project A'));
+  assert(byId(flat(list),'tab-extra11'));
+  byId(flat(list),'restore-tab-shell').attrs.on_click();
+  assert.equal(state.get(KEY+'.sessionTabs').open.at(-1),'shell');
 });
 
 test('Hidden tabs retain sessions and restore in user order', () => {
@@ -90,7 +160,8 @@ test('Hidden tabs retain sessions and restore in user order', () => {
   click(sp[0],1);
   assert(flat(hit('shell')).includes('Research'),'a filed session uses its own section');
   const drag=(from,to)=>{
-    hit(from).attrs.on_left_down[1]({},cx);
+    hit(from).attrs.on_left_down[1]({position:{x:30,y:15}},cx);
+    if (from !== to) hit(to).attrs.on_mouse_move({pressed_button:'left',position:{x:570,y:15},local_position:{x:170},bounds:{width:200}},cx);
     hit(to).attrs.on_mouse_up[1]({},cx);
   };
   drag('other','other');assert.deepEqual(fired('tab.select').at(-1)[1],{id:'other'});

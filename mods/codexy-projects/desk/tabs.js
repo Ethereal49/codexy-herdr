@@ -44,6 +44,7 @@ export function closeTab(id, uncertain = false) {
 
 const stripKey = KEY + '.sessionTabs';
 const stripState = () => shared(stripKey) ?? { open: [], closed: [] };
+const PIN_WIDTH = 108, ROW_HEIGHT = 46;
 
 function setOpen(id, show) {
   const state = stripState();
@@ -162,6 +163,31 @@ export default class SectionTabs {
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
   }
 
+  dragOver(id, pinned, e, cx) {
+    const from = this.pressed;
+    if (!from) return;
+    if (e.pressed_button !== 'left') return this.endDrag(cx);
+    if (!from.dragging && Math.hypot(e.position.x - from.origin.x, e.position.y - from.origin.y) < 5) return;
+    const target = from.pinned === pinned && id !== from.id ? id : null;
+    const after = e.local_position.x > e.bounds.width / 2;
+    if (from.dragging && from.target === target && from.after === after) return;
+    Object.assign(from, { dragging:true, target, after });
+    cx.notify();
+  }
+
+  endDrag(cx, drop = false) {
+    const from = this.pressed;
+    this.pressed = null;
+    if (!from?.dragging) return;
+    cx.notify();
+    if (!drop || !from.target) return;
+    const state = stripState(), group = from.pinned ? 'pinned' : 'open';
+    const valid = id => state.open.includes(id) && Boolean(state.pinned?.includes(id)) === from.pinned;
+    if (!valid(from.id) || !valid(from.target)) return;
+    state[group] = moved(state[group], from.id, from.target, from.after);
+    setShared(stripKey, state);
+  }
+
   // One tab per wheel notch. A touchpad or smooth-scrolling mouse sends many
   // small events per gesture: a short swipe or one smoothed notch (about
   // 25 px) switches one tab, a longer swipe keeps going a tab per 60 px, at
@@ -244,18 +270,19 @@ export default class SectionTabs {
     const selected = shown[active]?.tab.id;
     const home = deskPage() !== 'work-body';
     // Keep whole tabs in view when zooming or resizing the sidebar.
-    const available = this.available ?? 242, slots = Math.max(1, Math.floor((available + 3) / 189));
-    const count = Math.max(1, Math.min(slots, shown.length));
-    const width = Math.floor((available + 3) / count) - 3;
-    const tabWidth = shown.length > slots ? width : Math.min(242, width);
-    // Always leave a scrollable slot for sessions that don't fit.
-    const fixed = Math.min(pinCount, slots - 1);
+    const available = this.available ?? 242;
+    // Reserve one full session slot even when pins overflow.
+    const fixed = Math.min(pinCount, Math.max(0, Math.floor((available + 3 - 189) / (PIN_WIDTH + 3))));
+    const remaining = available + 3 - fixed * (PIN_WIDTH + 3);
+    const scrollSlots = Math.max(1, Math.floor(remaining / 189));
+    const count = Math.max(1, Math.min(scrollSlots, shown.length - fixed));
+    const width = Math.floor(remaining / count) - 3;
+    const tabWidth = shown.length - fixed > scrollSlots ? width : Math.min(242, width);
     const scrollIndex = active - fixed;
-    const scrollSlots = slots - fixed;
     const resized = tabWidth !== this.tabWidth || scrollSlots !== this.scrollSlots;
-    if (scrollIndex >= 0 && (selected !== this.selected || scrollIndex !== this.selectedIndex || resized)) {
+    if (!overlay && scrollIndex >= 0 && (selected !== this.selected || scrollIndex !== this.selectedIndex || resized)) {
       const first = Math.max(0, scrollIndex - scrollSlots + 1);
-      const alignLeft = resized && this.tabWidth && this.scroll.offset().x > first * (tabWidth + 3);
+      const alignLeft = fixed === pinCount && resized && this.tabWidth && this.scroll.offset().x > first * (tabWidth + 3);
       this.scroll.scroll_to_item(alignLeft ? first : scrollIndex);
     }
     this.selected = selected;
@@ -268,10 +295,11 @@ export default class SectionTabs {
     const item = ({ tab, space: owner, program, name, section }, i) => {
       const current = i === active && !home;
       const pinned = i < pinCount;
+      const short = pinned && !overlay;
       const label = [pinned && 'Pinned', section, owner.name, program?.name, name].filter(Boolean).join('  /  ');
-      const row = h_flex().id('tab-' + tab.id).h(46).px(8).gap(6).rounded(8).items_center()
-        .flex_none().when(!overlay, el => el.w(tabWidth))
-        .cursor_pointer().tooltip(label).accessibility_label(label)
+      const row = h_flex().id('tab-' + tab.id).relative().h(ROW_HEIGHT).px(short ? 5 : 8).gap(6).rounded(8).items_center()
+        .flex_none().when(!overlay, el => el.w(short ? Math.min(PIN_WIDTH, available) : tabWidth))
+        .cursor_pointer().when(!this.pressed?.dragging, el => el.tooltip(label)).accessibility_label(label)
         .on_mouse_down('right', (e, cx) => {
           stop(e, cx);
           if (overlay) closeOverlay(overlay);
@@ -280,12 +308,13 @@ export default class SectionTabs {
         .border(1).border_color(current ? t.border : t.chrome).bg(current ? t.raised : t.chrome)
         .text_color(current ? t.foreground : t.muted).hover(el => el.bg(t.hover).text_color(t.foreground))
         .child((!program?.icon ? svg('icons/shell.svg') : program.tint ? svg(program.icon) : image(program.icon)).size(16).flex_none())
+        .when(short, el => el.child(icon('pin', 10).absolute().left(16).top(5).text_color(t.accent)))
         .child(v_flex().flex_1().min_w(0).gap(1)
-          .child(h_flex().items_center().gap(4).text_size(11).text_color(t.muted)
+          .when(!short, col => col.child(h_flex().items_center().gap(4).text_size(11).text_color(t.muted)
             .when(pinned, el => el.child(icon('pin', 11).text_color(t.accent)))
             .child(div().max_w(overlay ? 112 : 66).min_w(0).truncate().child(section))
             .child(div().flex_none().text_color(t.dim).child('/'))
-            .child(div().flex_1().min_w(0).truncate().child(owner.name)))
+            .child(div().flex_1().min_w(0).truncate().child(owner.name))))
           .child(h_flex().items_center().gap(5)
             .child(div().min_w(0).truncate().text_size(13).font_medium().child(tab.zoomed ? name + ' Z' : name))
             .when(tab.status === 'working', el => el.child(svg('mods/workspace-chrome/spinner.svg').size(12).flex_none().text_color(t.working).spin(900)))
@@ -295,35 +324,39 @@ export default class SectionTabs {
         else SectionTabs.select(tab.id);
       };
       if (overlay) return row.on_click(e => { closeOverlay(overlay); activate(e?.modifiers?.alt); });
-      return row.on_mouse_down('left', (e, cx) => {
+      const drag = this.pressed;
+      if (drag?.dragging && drag.id === tab.id) row.opacity(0.5);
+      if (drag?.target === tab.id) row.child(div().id('drop-edge').absolute().top(5).bottom(5).w(2).rounded(1).bg(t.accent)
+        .when(drag.after, el => el.right(0)).when(!drag.after, el => el.left(0))
+        .child(div().absolute().left(-2).top(-2).size(6).rounded(3).bg(t.accent)));
+      row.on_mouse_down('left', (e, cx) => {
         stop(e, cx);
-        this.pressed = { id: tab.id, preview: e.modifiers?.alt };
+        this.pressed = { id: tab.id, pinned, origin:e.position, preview: e.modifiers?.alt };
         if (e.click_count === 2) run('tab.rename', { id: tab.id });
-      }).on_mouse_up('left', () => {
+      }).on_mouse_move((e,cx) => this.dragOver(tab.id, pinned, e, cx))
+      .on_mouse_up('left', (_e,cx) => {
         const from = this.pressed;
-        this.pressed = null;
-        if (!from) return;
-        if (from.id === tab.id) return activate(from.preview);
-        const state = stripState(), group = pinned ? 'pinned' : 'open', ids = state[group];
-        if (Boolean(state.pinned?.includes(from.id)) !== pinned) return;
-        if (ids.includes(from.id) && ids.includes(tab.id)) {
-          state[group] = moved(ids, from.id, tab.id, ids.indexOf(from.id) < ids.indexOf(tab.id));
-          setShared(stripKey, state);
-        }
-      }).child(h_flex().id('close-' + tab.id).size(20).items_center().justify_center().rounded(5).flex_none()
+        this.endDrag(cx, from?.target === tab.id);
+        if (from?.id === tab.id && !from.dragging) activate(from.preview);
+      });
+      if (short) return row;
+      return row.child(h_flex().id('close-' + tab.id).size(20).items_center().justify_center().rounded(5).flex_none()
         .text_color(t.dim).hover(s => s.bg(t.selected).text_color(t.foreground))
         .tooltip('Hide from tab bar').accessibility_label('Hide ' + name + ' from tab bar')
         .on_mouse_down('left', stop).on_click((e, cx) => { stop(e, cx); setOpen(tab.id, false); })
         .child(svg('mods/pane/close.svg').size(12)));
     };
-    if (overlay) return v_flex().id('open-tabs').max_h(440).p(6).bg(t.chrome).overflow_y_scrollbar()
+    if (overlay) {
+      const list = v_flex().id('open-tabs').flex_1().min_h(0).pr(10).overflow_y_scrollbar().mode('always').track_scroll(this.scroll)
       .children(shown.map(item))
-      .when(hidden.length, el => el.child(div().px(8).py(6).text_color(t.dim).text_size(12).child('Hidden from tab bar'))
+      .when(hidden.length, el => el.child(div().h(30).flex_none().px(8).py(6).text_color(t.dim).text_size(12).child('Hidden from tab bar'))
         .children(hidden.map(({ tab, name, space, section }) => h_flex().id('restore-tab-' + tab.id).flex_none().h(30).px(8).gap(8)
           .items_center().rounded(6).text_size(13).text_color(t.foreground).cursor_pointer().hover(r => r.bg(t.hover))
           .accessibility_label('Show ' + name + ' in tab bar').tooltip([section, space.name, name].join(' / '))
           .on_click(() => { SectionTabs.open(tab.id); closeOverlay(overlay); })
           .child(div().flex_1().min_w(0).truncate().child(name + ' · ' + space.name)).child(div().text_color(t.accent).child('Show')))));
+      return v_flex().size_full().min_h(0).p(6).bg(t.chrome).child(list);
+    }
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
@@ -345,9 +378,10 @@ export default class SectionTabs {
     };
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_size_change((size, cx) => { this.width = size.width / settings().zoom; cx.notify(); })
-      .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => this.wheel(e, shown, active))
-      .child(h_flex().flex_1().min_w(0).h_full().items_center().gap(3)
+      .child(h_flex().id('session-strip').flex_1().min_w(0).h_full().items_center().gap(3)
+        .on_hover((on,cx) => { if (!on) this.endDrag(cx); })
+        .on_mouse_up('left', (_e,cx) => this.endDrag(cx, true))
         .on_size_change((size, cx) => {
           this.available = size.width / settings().zoom;
           cx.notify();
@@ -355,8 +389,12 @@ export default class SectionTabs {
         .children(shown.slice(0, fixed).map(item))
         .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scroll().track_scroll(this.scroll)
           .children(shown.slice(fixed).map((row, i) => item(row, i + fixed)))))
-      .when(shown.length > 1 || hidden.length > 0, el => el.child(button('tab-list', svg('mods/workspace-chrome/chevron-down.svg').size(14), () =>
-        openOverlay({ mod: MOD, kind: 'popup', width: 336, props: { mode: 'tab-list' } })).tooltip('Open and hidden tabs')))
+      .when(shown.length > 1 || hidden.length > 0, el => el.child(button('tab-list', svg('mods/workspace-chrome/chevron-down.svg').size(14), () => {
+        const rows = shown.length * ROW_HEIGHT + (hidden.length ? (1 + hidden.length) * 30 : 0);
+        const maxRows = Math.max(1, Math.min(9, Math.floor((globalThis.window.viewport_size().height / settings().zoom - 94) / ROW_HEIGHT)));
+        const height = Math.min(rows, maxRows * ROW_HEIGHT) + 14; // 6 px padding and 1 px frame on each side.
+        openOverlay({ mod: MOD, kind: 'popup', width: 336, height, props: { mode: 'tab-list' } });
+      }).tooltip('Open and hidden tabs')))
       .child(button("tab-new", "+", () => openOverlay({ mod: MOD, kind: 'popup', width: 250,
         props: { mode: 'new-session', project: space?.id, strip: true } })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))

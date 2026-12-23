@@ -136,7 +136,7 @@ export function renderForm(view) {
     .child(line().pt(6).gap(4).flex_wrap().children(PRESETS.map(([title,value])=>
       line().id('preset-'+value).h(24).px(7).flex_none().rounded(6).cursor_pointer().text_size(11.5).bg(t.raised).text_color(t.muted)
         .hover(s=>s.bg(t.hover)).on_click((_e,cx)=>{view.when.set_value(value);view.formError=null;cx.notify();}).child(title))))
-    .child(hint(problem ?? (next?`${describeSchedule(schedule)}, next at ${clockTime(next,now)}. Stops after 7 days.`:''),problem?orange:t.muted))
+    .child(hint(problem ?? (next?`${describeSchedule(schedule)}, next at ${clockTime(next,now)}. No end date.`:''),problem?orange:t.muted))
     .child(label(t,'Instructions'))
     .child(Textarea.new(view.message).flex_none().p(9).rounded(8).border_1().border_color(t.input).bg(t.background).text_size(13).text_color(t.foreground))
     .child(guards(view));

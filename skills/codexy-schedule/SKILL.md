@@ -35,7 +35,7 @@ PY
 ```
 
 5. Herdr takes the file within 30 seconds and shows a notification. If the file is still there after a minute, Herdr isn't open or the `codexy-herdr` layout isn't showing.
-6. Tell the person: the schedule, that it stops after 7 days unless resumed, and that it runs unattended with this session's permissions.
+6. Tell the person the schedule, that it has no end date, and that it runs unattended with this session's permissions. They can pause or delete it in Schedules.
 
 ## List or delete
 

@@ -227,7 +227,7 @@ test('a send timeout is not announced as a successful background run', async () 
   assert.doesNotMatch(w.notes[0].title,/background/i);
 });
 
-test('skill-created tasks cannot impersonate an imported automation and bypass expiration', async () => {
+test('skill-created tasks have no deadline and cannot impersonate an imported automation', async () => {
   const w = world();
   w.files.set('/app/codexy-schedules/inbox/req.json', JSON.stringify({
     thread:THREAD, from:{id:'watch'}, prompt:'go', schedule:'2h',
@@ -235,5 +235,6 @@ test('skill-created tasks cannot impersonate an imported automation and bypass e
   await w.make().settle();
   const [t] = w.tasks();
   assert.equal(t.from, undefined);
-  assert.equal(t.expiresAt - t.createdAt, 7 * 86400000);
+  assert.equal(t.expiresAt, null);
+  assert.match(w.notes[0].body, /No end date.*unattended/);
 });

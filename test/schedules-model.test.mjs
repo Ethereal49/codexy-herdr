@@ -111,11 +111,14 @@ test('a message nothing picked up holds the next one back, so they never stack',
   assert.equal(tasks.decide(t, t.nextRunAt, null, 1).action, 'defer');
 });
 
-test('paused tasks never fire and expired ones stop', () => {
+test('new tasks have no deadline; paused tasks wait and legacy deadlines still apply', () => {
   const t = task();
+  assert.equal(t.expiresAt, null);
+  assert.equal(tasks.decide(t, t.createdAt + 8 * DAY, null, 0).action, 'deliver');
   assert.equal(tasks.decide(tasks.pause(t), t.nextRunAt, null, 0).action, 'wait');
-  assert.equal(tasks.decide(t, t.expiresAt, null, 0).action, 'expire');
-  assert.equal(t.expiresAt - t.createdAt, 7 * DAY);
+  const legacy = { ...t, expiresAt: t.createdAt + 7 * DAY };
+  const edited = tasks.editTask(legacy, { prompt:'updated' }, t.createdAt + DAY);
+  assert.equal(tasks.decide(edited, legacy.expiresAt, null, 0).action, 'expire');
 });
 
 test('claiming moves the task on first, so a second look finds nothing due', () => {
@@ -146,12 +149,12 @@ test('three failures in a row pause it; a success clears the count', () => {
   assert.equal(t.pausedBy, 'failures');
 });
 
-test('resume renews its seven days and does not catch up', () => {
+test('resume clears the legacy deadline and does not catch up', () => {
   const t = task();
   const later = t.createdAt + 30 * DAY;
-  const r = tasks.resume(tasks.pause(t), later);
+  const r = tasks.resume({ ...t, status:'expired', expiresAt:t.createdAt + 7 * DAY }, later);
   assert.equal(r.status, 'active');
-  assert.equal(r.expiresAt, later + 7 * DAY);
+  assert.equal(r.expiresAt, null);
   assert.equal(r.nextRunAt, later + 10 * MIN);
 });
 

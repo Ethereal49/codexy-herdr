@@ -36,7 +36,7 @@ export function newTask(input, now, id) {
     status: 'active',
     createdBy: input.createdBy ?? 'panel',
     createdAt: now,
-    expiresAt: input.from ? null : now + LIFETIME,
+    expiresAt: null,
     anchor: now,
     nextRunAt: nextRun(schedule, now, now),
     lastRunAt: null,
@@ -128,9 +128,9 @@ export function settle(task, now) {
 
 export function pause(task) { return { ...task, status: 'paused', pausedBy: 'person', deferred: null }; }
 
-// Resuming also renews the seven days, and picks up from now rather than catching up.
+// Only an explicit resume clears a legacy deadline. Missed turns stay skipped.
 export function resume(task, now) {
-  return { ...task, status: 'active', pausedBy: null, fails: 0, anchor: now, expiresAt: task.from ? null : now + LIFETIME, nextRunAt: nextRun(task.schedule, now, now) };
+  return { ...task, status: 'active', pausedBy: null, fails: 0, anchor: now, expiresAt: null, nextRunAt: nextRun(task.schedule, now, now) };
 }
 
 const xml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

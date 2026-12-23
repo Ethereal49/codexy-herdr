@@ -34,8 +34,9 @@ A **green dot** on the tool icon means open in Herdr, even if the agent is idle.
 | --- | --- |
 | Click a session | Focus its terminal or resume its saved conversation. Opening it again selects the same tab. |
 | Option-click | Preview messages, an AGY summary or terminal output without resuming or marking the session read. Esc dismisses the preview. |
-| Right-click a tab → **Pin tab** | Keep it just after **Home**, ahead of ordinary tabs. **Unpin tab** returns it to the regular order. Sidebar pins are separate. |
-| Click **×** | Hide the tab. The terminal keeps running. Click the row, use **Hidden from tab bar → Show** or press **Shift+Cmd+T** to restore the last hidden tab. |
+| Right-click a tab → **Pin tab** | Keep a compact tab just after **Home**. Hover for the full title and project. **Unpin tab** returns it to the regular order. Sidebar pins are separate. |
+| Drag a tab | Drop at the vertical line to insert before or after another tab in the same group. |
+| Click **×** or right-click → **Hide from tab bar** | Hide the tab without stopping its terminal. Open **⌄** and scroll to **Hidden from tab bar → Show**, click the sidebar row or press **Shift+Cmd+T** to restore the last hidden tab. |
 | Right-click → **Close session** or press **Cmd+W** | End the tab’s terminals. A matched local conversation stays in its project or chosen section. Click it to resume. |
 | Choose **Archive** | Move the conversation to **Archived** in Herdr. The agent’s history stays intact. |
 
@@ -78,7 +79,7 @@ Open **Schedules** (**Shift+Cmd+S**). The sidebar shows the active count. Click 
 2. Choose **Continue session** and check the ID, or **New each run** and pick a working folder. Set a model and effort supported by that CLI, or keep its defaults.
 3. Enter the instructions and a local schedule, such as `30m` or `0 9 * * 1-5`. Runs must be at least five minutes apart. Check the next run before saving.
 
-**Keep Herdr open on this layout.** You can leave the Schedules page. The clock checks every 30 seconds. New Herdr tasks expire after seven days. **Resume** renews them from now. Three consecutive failures pause a task.
+**Keep Herdr open on this layout.** You can leave the Schedules page. The clock checks every 30 seconds. New Herdr schedules have no end date. Older schedules keep their saved stop date until you choose **Resume**, which clears the deadline and schedules the next turn from now. Three consecutive failures pause a task.
 
 - **Continue in Codex** uses `codex queue --thread … --resume` and the thread’s model and effort. Herdr waits for busy threads or pending messages and skips a turn awaiting approval. The optional `codexy-schedule` skill only schedules this kind of follow-up.
 - **Close the original Claude Code, AGY or Pi session before the run.** Herdr checks the saved ID, folder and reported owners. An external client may not report that a session is open. These runs and all new sessions use a noninteractive CLI with a nine-minute timeout. Herdr never types into the terminal.
@@ -89,7 +90,7 @@ Open **Schedules** (**Shift+Cmd+S**). The sidebar shows the active count. Click 
 
 Select a schedule. **Overview** shows the target, timing and any issue. **Runs** shows the planned and actual times, status, target and available output. **Queued** means Codex accepted the message. If resume failed, open the thread from the notification instead of sending again. Herdr reports a reply only when it can match the heartbeat to that turn. A timestamp alone gives **Unknown**, not success.
 
-For a local Codex App heartbeat, **Run in Herdr** pauses the original. Unchanged intervals keep their next turn. Fixed times and changed rules use Herdr’s clock. These tasks have no seven-day limit. **Back to Codex** restores the original rule and keeps the active or paused state. Account-managed tasks and external Claude schedules are read-only. Claude cloud routines are not listed.
+For a local Codex App heartbeat, **Run in Herdr** pauses the original. Unchanged intervals keep their next turn. Fixed times and changed rules use Herdr’s clock. **Back to Codex** restores the original rule and keeps the active or paused state. Account-managed tasks and external Claude schedules are read-only. Claude cloud routines are not listed.
 
 ## Upgrade or roll back
 

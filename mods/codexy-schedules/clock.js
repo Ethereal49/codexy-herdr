@@ -100,7 +100,7 @@ export default class Clock {
           await change(tasks => tasks.some(t => t.id === id) ? null : [...tasks, task]);
           notify({
             title: `An agent scheduled: ${task.name}`,
-            body: `${describeSchedule(task.schedule)}, next at ${clockTime(task.nextRunAt, now)}, for 7 days. It runs with that agent's permissions, unattended.`,
+            body: `${describeSchedule(task.schedule)}, next at ${clockTime(task.nextRunAt, now)}. No end date. It runs with that agent's permissions, unattended.`,
             level: 'warning',
             action: { name: 'mod.open', args: { name: MOD } },
           });

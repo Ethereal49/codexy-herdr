@@ -72,11 +72,13 @@ test('New: picks the only bound session, refuses bad input, and creates a workin
   await click(h, 'create');
   assert.match(h.view.formError, /5 minutes/);
   await click(h, 'preset-1h');
+  assert.match(texts(h.render()), /No end date/);
   await click(h, 'create');
   assert.equal(h.view.mode, 'list');
   const [t] = w.tasks();
   assert.equal(t.name, 'look at CI');
   assert.equal(t.schedule, '1h');
+  assert.equal(t.expiresAt, null);
   assert.equal(t.thread, THREAD);
   assert.equal(t.terminal, 't9');
   assert.equal(t.threadName, 'Fix');
