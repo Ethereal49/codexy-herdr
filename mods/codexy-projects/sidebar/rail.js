@@ -94,5 +94,6 @@ export function renderRail(view, t, tree, items, ps, overrides) {
       .child(tool('rail-pr','inbox','PR Inbox',openInbox).when(deskPage()==='pr-inbox', el=>el.bg(t.selected).text_color(t.accent)))
       .child(tool('rail-search', 'search', 'Search', () => run('mod.open', { name: 'picker' })))
       .child(tool('rail-activity', 'activity', 'Activity view   ⌥⌘U', () => toggleActivity()).when(c.activity, el => el.bg(t.accent + '26').text_color(t.accent))))
+    .children(view.retryActions(t))
     .child(v_flex().id('rail-projects').flex_1().min_h(0).px(5).pb(12).overflow_y_scrollbar().children(rows));
 }

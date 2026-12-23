@@ -57,6 +57,8 @@ While a saved session starts, you can read recent messages and type a draft. **S
 
 If the core replaces a kept terminal with a new local shell, the layout resumes the identified Codex, Claude Code or AGY session. A normal exit stays closed. AGY needs one conversation lock held by the foreground process. With herdr-core 0.1.23+ and Pi 1.7.0+, the core restores Pi itself. On known older versions, fallback requires an explicit ID or an unambiguous session file.
 
+If Codex times out during recovery, leave the failed terminal selected and the shell prompt empty. Click **Retry resume** in the sidebar to retry the same thread in place. The button appears when the last failed command matches a local Codex session in that folder.
+
 After 30 minutes in the background, Herdr can release a dedicated resume terminal with a visibly empty, idle prompt. The saved row stays. This excludes manually opened terminals, pending approvals, pins, unread results and sessions with live sub-agents.
 
 ## Check progress and files

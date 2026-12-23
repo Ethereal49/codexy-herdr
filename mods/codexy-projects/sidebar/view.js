@@ -3,12 +3,13 @@ import { v_flex, h_flex } from 'gpui-base';
 import {
   spaces, panes, agents, terminals, focused, setAgentOrder, readTextFile,
   appHome, theme, run, shared, openOverlay, pickFolder, notify,
-  layout, nextCommand, props, machines,
+  layout, nextCommand, props, machines, terminalRows, hc,
 } from 'herdr';
 import { MOD, KEY, SCHEDULES } from '../profile.mjs';
 import { homeSection, projectFolder, sessionLead, sessionName, agentName, RANK, canon, rootOf, placeOf } from '../model.mjs';
 import { arrange, activityGroups } from './tree.mjs';
 import { projectsOf, homesOf } from '../sessions/history.mjs';
+import { readIndex, terminalDetail } from '../sessions/local.js';
 import { openSession } from '../sessions/launch.mjs';
 import { clearImport } from '../dialogs/selection.mjs';
 import { config, save, SORTS, projectFolders, mark, shareMap } from '../preferences.js';
@@ -25,6 +26,27 @@ import { pinnedRows, activityRows } from './rows.js';
 import { sectionRows, archivedRows } from './sections.js';
 import { renderRail } from './rail.js';
 
+
+// Match only the last failed command followed by the same empty prompt. Never replay screen text.
+function failedResume(k, index) {
+  if (!index || !k?.pid || !k.created_ms || k.state !== 'live' || k.status || k.keep === false ||
+      k.address.includes('/') || k.address !== focused()?.terminal || deskPage() !== 'work-body' ||
+      k.foreground?.pid !== k.pid || !/^-?(zsh|bash|fish|sh)$/.test(k.foreground.name)) return;
+  const total = terminalRows(k.address, 0, 0)?.total;
+  if (!total) return;
+  const count = Math.min(128, (k.rows ?? 100) + 8);
+  const rows = terminalRows(k.address, Math.max(0, total - count), count)?.rows ?? [];
+  const lines = [''];
+  for (const row of rows) {
+    const text = row.cells.map(c => c.text || ' ').join('');
+    lines[lines.length - 1] += row.wrapped ? text : text.trimEnd();
+    if (!row.wrapped) lines.push('');
+  }
+  const [command, error, prompt] = lines.filter(Boolean).slice(-3);
+  if (!prompt || !error?.startsWith('Error:') || !command?.startsWith(prompt + ' ')) return;
+  const id = command.slice(prompt.length).trimStart().match(/^(?:cd -- '.*' && )?codex --no-daemon resume ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/)?.[1];
+  return id && index.sessions.find(s => s.kind === 'codex' && s.id === id && s.cwd === canon(k.foreground.cwd || k.cwd, index.links));
+}
 
 export class ProjectHome {
   render() {
@@ -70,6 +92,7 @@ export default class Sidebar extends Workspaces {
     this.pointer = new Drag();
     this.startTracking(cx);
     this.shownHistory = {};
+    cx.timer.every(1500, cx => this.checkResume(cx));
     this.sessions = new SessionIndex(() => this.ordered(), cx);
     cx.spawn(async cx => {
       for (;;) {
@@ -185,6 +208,46 @@ export default class Sidebar extends Workspaces {
     c.archived = { ...c.archived, projects: { ...c.archived?.projects, [folder]: on } };
     save(c);
     this.pointer.hovered = null;
+  }
+  checkResume(cx) {
+    const address = focused()?.terminal;
+    const shell = address && terminals().find(k => k.address === address);
+    const session = failedResume(shell, this.sessions.index);
+    const prior = this.retry?.shell;
+    if (session === this.retry?.session && (!session || (prior.address === address &&
+        prior.pid === shell.pid && prior.created_ms === shell.created_ms))) return;
+    this.retry = session && {session, shell};
+    cx.notify();
+  }
+  retryActions(t) {
+    const retry = this.retry;
+    if (!retry || retry.shell.address !== focused()?.terminal || deskPage() !== 'work-body') return [];
+    return [this.action('retry-resume', this.retrying ? 'Retrying…' : 'Retry resume',
+      (_e, cx) => this.retryResume(retry, cx), 'terminal').text_color(t.accent).tooltip(retry.session.title)];
+  }
+  retryResume(retry, cx) {
+    if (this.retrying || retry !== this.retry) return;
+    const {session, shell} = retry;
+    this.retrying = true;
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const index = await readIndex('resolve');
+        const live = await terminalDetail(shell.address);
+        if (live.address !== shell.address || live.pid !== shell.pid || live.created_ms !== shell.created_ms ||
+            failedResume(live, index)?.id !== session.id || index.running[session.id] || this.sessions.here[session.id]) {
+          notify({title:'Resume skipped',body:'Check the active shell and whether the session is already open.',level:'warning'});
+        } else {
+          const result = await hc(['send', shell.address, 'codex --no-daemon resume ' + session.id]);
+          if (result.code !== 0) throw new Error();
+          this.retry = null;
+        }
+      } catch {
+        notify({title:'Could not retry resume',body:'Check the terminal before trying again.',level:'error'});
+      }
+      this.retrying = false;
+      cx.notify();
+    });
   }
   openThread(id, cx) {
     if (!/^[0-9a-f-]{36}$/.test(id)) return;
@@ -386,6 +449,7 @@ export default class Sidebar extends Workspaces {
       .on_mouse_up('left', (_e, cx) => { if (this.pointer.held) this.pointer.endDrag(cx); })
       .child(v_flex().flex_none().px(8).pt(4)
         .child(this.action('global-new-session', 'New session', () => newSession(this.sessions.index), 'square-pen', true))
+        .children(this.retryActions(t))
         .child(this.action('pr-inbox', 'PR Inbox', openInbox, 'inbox')
           .when(deskPage() === 'pr-inbox', el => el.bg(t.selected).text_color(t.accent)))
         .child(this.schedules())

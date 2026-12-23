@@ -1019,3 +1019,63 @@ test('Git worktrees and ahead/behind counts use only refs', async () => {
   await git.check(key,cx);
   assert(git.unsure.has(key));
 });
+
+test('Retry resume targets only the failed Codex session in the same focused shell', async () => {
+  const { view, ui, cx, flat, byId } = workspace();
+  const id = '01234567-1234-4567-89ab-000000000002';
+  const session = {kind:'codex',id,cwd:'/repo',title:'Second'};
+  const index = {sessions:[{...session,id:id.slice(0,-1)+'1'},session],projects:[],sections:[],running:{}};
+  view.sessions.index = index;
+  const shell = {address:'t2',state:'live',keep:true,pid:12,created_ms:5,foreground:{name:'zsh',pid:12,cwd:'/repo'}};
+  ui.terms = [shell];
+  ui.focus = {terminal:'t2',pane:'p2'};
+  const row = (line,wrapped=false) => ({wrapped,cells:[...line].map(text=>({text}))});
+  const prompt = '➜  repo', command = 'codex --no-daemon resume '+id;
+  const failed = [row(prompt+" cd -- '/repo' && codex --no-daemon res",true),row('ume '+id),
+    row('Error: account/read failed: workspace routing discovery timed out (code -32603)'),row(prompt),row('')];
+  ui.rows = failed;
+  const sent = [];
+  let live = shell, job;
+  ui.execStub = async () => ({code:0,stdout:JSON.stringify(index)});
+  ui.hcStub = async args => {
+    if (args[0] === 'get') return {code:0,stdout:JSON.stringify(live)};
+    sent.push(args);
+    return {code:0};
+  };
+  const context = {...cx,spawn:fn=>{job=fn(context);}};
+  const button = () => {
+    view.checkResume(cx);
+    return byId(flat(view.render(cx)),'retry-resume');
+  };
+  const click = () => button().attrs.on_click({},context);
+  assert.ok(button());
+  ui.width = 138;
+  assert.ok(button(),'also available on the compact rail');
+  ui.width = 360;
+  for (const rows of [[...failed,row('ls')], [...failed.slice(0,3),row(prompt+' unsent')],
+    [row(prompt+' '+command+'; echo extra'),...failed.slice(2)], [row(prompt+' '+command),row('Goodbye'),row(prompt)]]) {
+    ui.rows = rows;
+    assert.ok(!button());
+  }
+  ui.rows = failed;
+  click();
+  ui.focus = {terminal:'t1'};
+  await job;
+  assert.ok(!button());
+  ui.focus = {terminal:'t2'};
+  live = {...shell,created_ms:7};
+  click(); await job;
+  live = shell;
+  index.running[id] = [99];
+  click(); await job;
+  delete index.running[id];
+  assert.deepEqual(sent,[]);
+  const retry = button().attrs.on_click;
+  retry({},context); retry({},context);
+  await job;
+  assert.deepEqual(sent,[['send','t2',command]]);
+  ui.rows = [row(prompt+' '+command),...failed.slice(2)];
+  assert.ok(button(),'another timeout allows another click');
+  shell.foreground = {pid:13,name:'codex'};
+  assert.ok(!button());
+});

@@ -44,7 +44,8 @@ export function workspace() {
   }
   const input = { value:()=>ui.inputValue, set_value:s=>{ui.inputValue=s;}, on(){}, focus(){}, set_selected_range(){} };
   const env = { View:class {}, div:()=>element('div'),svg:path=>element(path),image:path=>element(path),v_flex:()=>element('column'),h_flex:()=>element('row'),
-    spaces:()=>sp,panes:()=>ps,agents:()=>ui.list,terminals:()=>ui.terms,knownAgents:async()=>[],focused:()=>({agent:'t1'}),setAgentOrder:order=>calls.push(['order',order]),machines:()=>[{name:null,layout:'ready'}],theme:()=>colors,
+    spaces:()=>sp,panes:()=>ps,agents:()=>ui.list,terminals:()=>ui.terms,knownAgents:async()=>[],focused:()=>ui.focus ?? {agent:'t1'},setAgentOrder:order=>calls.push(['order',order]),machines:()=>[{name:null,layout:'ready'}],theme:()=>colors,
+    terminalRows:(_address,from,count)=>({total:ui.rows.length,rows:ui.rows.slice(from,from+count)}),
     run:(...args)=>calls.push(args),shared:key=>state.has(key)?JSON.parse(JSON.stringify(state.get(key))):undefined,setShared:(key,value)=>state.set(key,value),props:()=>ui.inputProps,
     openOverlay:spec=>calls.push(['overlay',spec]),closeOverlay:id=>calls.push(['close',id]),layout:()=>ui.layout ?? {id:'sidebar',size:{px:ui.width}},
     settings:()=>({zoom:1}),TextView:{html:(id,text)=>element('html').id(id).child(text)},
