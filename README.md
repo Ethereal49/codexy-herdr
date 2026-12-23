@@ -34,6 +34,7 @@ A **green dot** on the tool icon means open in Herdr, even if the agent is idle.
 | --- | --- |
 | Click a session | Focus its terminal or resume its saved conversation. Opening it again selects the same tab. |
 | Option-click | Preview messages, an AGY summary or terminal output without resuming or marking the session read. Esc dismisses the preview. |
+| Right-click a tab → **Pin tab** | Keep it just after **Home**, ahead of ordinary tabs. **Unpin tab** returns it to the regular order. Sidebar pins are separate. |
 | Click **×** | Hide the tab. The terminal keeps running. Click the row, use **Hidden from tab bar → Show** or press **Shift+Cmd+T** to restore the last hidden tab. |
 | Right-click → **Close session** or press **Cmd+W** | End the tab’s terminals. A matched local conversation stays in its project or chosen section. Click it to resume. |
 | Choose **Archive** | Move the conversation to **Archived** in Herdr. The agent’s history stays intact. |

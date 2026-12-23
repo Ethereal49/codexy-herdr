@@ -4,6 +4,53 @@ import { KEY } from '../mods/codexy-projects/profile.mjs';
 import { homeSection } from '../mods/codexy-projects/model.mjs';
 import { workspace } from './projects-fixture.mjs';
 
+test('Pin tab keeps sessions after Home while ordinary tabs scroll', () => {
+  const { ui, cx, state, sp, screen, flat, byId, fired, SectionTabs } = workspace();
+  const mode = {mode:'section-tabs'};
+  ui.inputProps = mode;
+  const strip = screen();
+  strip.available = 400;
+  const draw = () => flat(strip.render(cx));
+  const ids = nodes => nodes.filter(n => n?.attrs?.id?.match(/^tab-(tab|shell|split)$/)).map(n => n.attrs.id);
+  const hit = id => byId(draw(),'tab-'+id);
+  const choose = (id, action) => {
+    hit(id).attrs.on_right_down[1]({},cx);
+    ui.inputProps = {...fired('overlay').at(-1)[1].props,overlay:'menu'};
+    const menu = flat(screen().render(cx));
+    assert(menu.includes(action));
+    byId(menu,'pin-tab').attrs.on_click({},cx);
+    ui.inputProps = mode;
+  };
+  state.set(KEY+'.sessionTabs',{open:['tab','shell','split'],closed:[]});
+  const [tab, shell] = sp[0].tabs;
+  tab.active = false;
+  shell.active = true;
+  draw();
+  const reveals = [];
+  strip.scroll.scroll_to_item = i => reveals.push(i);
+  choose('split','Pin tab');
+  assert.deepEqual(ids(draw()),['tab-split','tab-tab','tab-shell']);
+  assert.deepEqual(reveals,[1],'the active tab must stay visible when a pin takes its slot');
+  tab.active = true;
+  shell.active = false;
+  assert.deepEqual(ids(flat(byId(draw(),'tab-scroll'))),['tab-tab','tab-shell']);
+  assert(flat(hit('split')).some(n => n?.kind === 'mods/workspace-chrome/pin.svg'));
+  hit('shell').attrs.on_left_down[1]({},cx);
+  hit('split').attrs.on_mouse_up[1]({},cx);
+  choose('shell','Pin tab');
+  assert.deepEqual(ids(flat(screen().render(cx))),['tab-split','tab-shell','tab-tab']);
+  assert(!fired('tab.select').length && !fired('terminal.pin').length);
+  strip.render(cx).attrs.on_scroll_wheel({delta_lines:{y:1}});
+  assert.equal(fired('tab.select').at(-1)[1].id,'shell');
+  SectionTabs.visibility('shell').toggle();
+  SectionTabs.open('shell');
+  assert.deepEqual(ids(draw()),['tab-split','tab-shell','tab-tab']);
+  choose('split','Unpin tab');
+  assert.deepEqual(ids(draw()),['tab-shell','tab-tab','tab-split']);
+  strip.available = 190;
+  assert.deepEqual(ids(flat(byId(draw(),'tab-scroll'))),ids(draw()),'one slot must still reach every tab');
+});
+
 test('Hidden tabs retain sessions and restore in user order', () => {
   const { ui, cx, calls, state, colors, sp, ps, SectionTabs, sessionLines, screen, flat, byId, fired, view } = workspace();
   const saved = state.get(KEY), savedTerms = ui.terms, panesBefore = ps.length;

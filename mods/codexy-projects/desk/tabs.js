@@ -8,6 +8,7 @@ import {
 import { MOD, KEY } from '../profile.mjs';
 import { sectionFor, sessionLead, sessionName, moved } from '../model.mjs';
 import { config } from '../preferences.js';
+import { icon } from '../widgets.js';
 import { linkedPanes, AgentTitles } from '../sessions/titles.js';
 import { deskPage, leaveHome } from './pages.js';
 
@@ -51,7 +52,15 @@ function setOpen(id, show) {
   const keep = key => key !== id && existing.has(key);
   const open = state.open.filter(keep), closed = state.closed.filter(keep);
   (show ? open : closed).push(id);
-  setShared(stripKey, { open, closed });
+  setShared(stripKey, { open, closed, pinned: (state.pinned ?? []).filter(key => existing.has(key)) });
+}
+
+function pinTab(id, pin) {
+  const state = stripState();
+  if (!state.open.includes(id)) return;
+  state.pinned = (state.pinned ?? []).filter(key => key !== id);
+  if (pin) state.pinned.push(id);
+  setShared(stripKey, state);
 }
 
 function locations(config, all) {
@@ -69,7 +78,7 @@ function locations(config, all) {
 }
 
 function sessions(config, all, ps) {
-  const { open, closed } = stripState();
+  const { open, closed, pinned = [] } = stripState();
   const rows = locations(config, all);
   const resolve = id => {
     const row = rows.get(id);
@@ -77,7 +86,9 @@ function sessions(config, all, ps) {
     const lead = sessionLead(row.tab, ps);
     if (lead) return { ...row, name: sessionName(row.tab, ps), program: lead.program };
   };
-  return { shown: open.map(resolve).filter(Boolean), hidden: closed.map(resolve).filter(Boolean).reverse() };
+  const pins = pinned.filter(id => open.includes(id)).map(resolve).filter(Boolean);
+  const regular = open.filter(id => !pinned.includes(id)).map(resolve).filter(Boolean);
+  return { shown: pins.concat(regular), pinCount: pins.length, hidden: closed.map(resolve).filter(Boolean).reverse() };
 }
 
 export default class SectionTabs {
@@ -129,8 +140,11 @@ export default class SectionTabs {
 
   static sessionMenu({ id, space }, { root, item, line, done }) {
     const { hidden, toggle } = SectionTabs.visibility(id);
+    const pinned = stripState().pinned?.includes(id);
     const count = panes().filter(p => p.tab === id).length;
     const close = count > 1 ? `Close session (${count} panes)` : 'Close session';
+    if (!hidden) root.child(item('pin-tab', pinned ? 'Unpin tab' : 'Pin tab',
+      done(() => pinTab(id, !pinned)), pinned ? 'pin-off' : 'pin'));
     return root.child(item('rename-tab', 'Rename', done(() => run('tab.rename', { id })), 'square-pen'))
       .child(item('new-tab', 'New tab', done(() => SectionTabs.launch('tab.new', { space })), 'plus'))
       .child(item(hidden ? 'show-tab' : 'hide-tab', hidden ? 'Show in tab bar' : 'Hide from tab bar',
@@ -225,7 +239,7 @@ export default class SectionTabs {
         SectionTabs.open(tab.id);
       }
     }
-    const { shown, hidden } = sessions(config, all, ps);
+    const { shown, hidden, pinCount } = sessions(config, all, ps);
     const active = shown.findIndex(x => x.space.active && x.tab.active);
     const selected = shown[active]?.tab.id;
     const home = deskPage() !== 'work-body';
@@ -234,20 +248,27 @@ export default class SectionTabs {
     const count = Math.max(1, Math.min(slots, shown.length));
     const width = Math.floor((available + 3) / count) - 3;
     const tabWidth = shown.length > slots ? width : Math.min(242, width);
-    if (active >= 0 && (selected !== this.selected || active !== this.selectedIndex || tabWidth !== this.tabWidth)) {
-      const first = Math.max(0, active - slots + 1);
-      const alignLeft = tabWidth !== this.tabWidth && this.tabWidth && this.scroll.offset().x > first * (tabWidth + 3);
-      this.scroll.scroll_to_item(alignLeft ? first : active);
+    // Always leave a scrollable slot for sessions that don't fit.
+    const fixed = Math.min(pinCount, slots - 1);
+    const scrollIndex = active - fixed;
+    const scrollSlots = slots - fixed;
+    const resized = tabWidth !== this.tabWidth || scrollSlots !== this.scrollSlots;
+    if (scrollIndex >= 0 && (selected !== this.selected || scrollIndex !== this.selectedIndex || resized)) {
+      const first = Math.max(0, scrollIndex - scrollSlots + 1);
+      const alignLeft = resized && this.tabWidth && this.scroll.offset().x > first * (tabWidth + 3);
+      this.scroll.scroll_to_item(alignLeft ? first : scrollIndex);
     }
     this.selected = selected;
-    this.selectedIndex = active;
+    this.selectedIndex = scrollIndex;
+    this.scrollSlots = scrollSlots;
     this.tabWidth = tabWidth;
     const stop = (_e, cx) => cx.stop_propagation();
     const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
     const item = ({ tab, space: owner, program, name, section }, i) => {
       const current = i === active && !home;
-      const label = [section, owner.name, program?.name, name].filter(Boolean).join('  /  ');
+      const pinned = i < pinCount;
+      const label = [pinned && 'Pinned', section, owner.name, program?.name, name].filter(Boolean).join('  /  ');
       const row = h_flex().id('tab-' + tab.id).h(46).px(8).gap(6).rounded(8).items_center()
         .flex_none().when(!overlay, el => el.w(tabWidth))
         .cursor_pointer().tooltip(label).accessibility_label(label)
@@ -261,6 +282,7 @@ export default class SectionTabs {
         .child((!program?.icon ? svg('icons/shell.svg') : program.tint ? svg(program.icon) : image(program.icon)).size(16).flex_none())
         .child(v_flex().flex_1().min_w(0).gap(1)
           .child(h_flex().items_center().gap(4).text_size(11).text_color(t.muted)
+            .when(pinned, el => el.child(icon('pin', 11).text_color(t.accent)))
             .child(div().max_w(overlay ? 112 : 66).min_w(0).truncate().child(section))
             .child(div().flex_none().text_color(t.dim).child('/'))
             .child(div().flex_1().min_w(0).truncate().child(owner.name)))
@@ -282,9 +304,10 @@ export default class SectionTabs {
         this.pressed = null;
         if (!from) return;
         if (from.id === tab.id) return activate(from.preview);
-        const state = stripState(), ids = state.open;
+        const state = stripState(), group = pinned ? 'pinned' : 'open', ids = state[group];
+        if (Boolean(state.pinned?.includes(from.id)) !== pinned) return;
         if (ids.includes(from.id) && ids.includes(tab.id)) {
-          state.open = moved(ids, from.id, tab.id, ids.indexOf(from.id) < ids.indexOf(tab.id));
+          state[group] = moved(ids, from.id, tab.id, ids.indexOf(from.id) < ids.indexOf(tab.id));
           setShared(stripKey, state);
         }
       }).child(h_flex().id('close-' + tab.id).size(20).items_center().justify_center().rounded(5).flex_none()
@@ -324,12 +347,14 @@ export default class SectionTabs {
       .on_size_change((size, cx) => { this.width = size.width / settings().zoom; cx.notify(); })
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => this.wheel(e, shown, active))
-      .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scroll().track_scroll(this.scroll)
+      .child(h_flex().flex_1().min_w(0).h_full().items_center().gap(3)
         .on_size_change((size, cx) => {
           this.available = size.width / settings().zoom;
           cx.notify();
         })
-        .children(shown.map(item)))
+        .children(shown.slice(0, fixed).map(item))
+        .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scroll().track_scroll(this.scroll)
+          .children(shown.slice(fixed).map((row, i) => item(row, i + fixed)))))
       .when(shown.length > 1 || hidden.length > 0, el => el.child(button('tab-list', svg('mods/workspace-chrome/chevron-down.svg').size(14), () =>
         openOverlay({ mod: MOD, kind: 'popup', width: 336, props: { mode: 'tab-list' } })).tooltip('Open and hidden tabs')))
       .child(button("tab-new", "+", () => openOverlay({ mod: MOD, kind: 'popup', width: 250,
