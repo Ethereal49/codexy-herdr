@@ -1021,7 +1021,7 @@ test('Git worktrees and ahead/behind counts use only refs', async () => {
 });
 
 test('Retry resume targets only the failed Codex session in the same focused shell', async () => {
-  const { view, ui, cx, flat, byId } = workspace();
+  const { view, ui, cx, flat, byId, fired } = workspace();
   const id = '01234567-1234-4567-89ab-000000000002';
   const session = {kind:'codex',id,cwd:'/repo',title:'Second'};
   const index = {sessions:[{...session,id:id.slice(0,-1)+'1'},session],projects:[],sections:[],running:{}};
@@ -1052,12 +1052,19 @@ test('Retry resume targets only the failed Codex session in the same focused she
   ui.width = 138;
   assert.ok(button(),'also available on the compact rail');
   ui.width = 360;
+  const gitPrompt = prompt+' git:(main) ✗';
+  const wrapped = [row(prompt+" cd -- '/repo' && codex --no-daemon resume 01",true),
+    row(id.slice(2)),failed[2],row(gitPrompt)];
+  ui.rows = wrapped;
+  assert.ok(button(),'zsh adds the branch after the first command, with the ID split across rows');
+  ui.rows = [...wrapped.slice(0,3),row(gitPrompt+' echo draft')];
+  assert.ok(!button(),'a draft following the Git status is not part of the prompt');
   for (const rows of [[...failed,row('ls')], [...failed.slice(0,3),row(prompt+' unsent')],
     [row(prompt+' '+command+'; echo extra'),...failed.slice(2)], [row(prompt+' '+command),row('Goodbye'),row(prompt)]]) {
     ui.rows = rows;
     assert.ok(!button());
   }
-  ui.rows = failed;
+  ui.rows = wrapped;
   click();
   ui.focus = {terminal:'t1'};
   await job;
@@ -1068,6 +1075,11 @@ test('Retry resume targets only the failed Codex session in the same focused she
   live = shell;
   index.running[id] = [99];
   click(); await job;
+  assert.equal(fired('pane.focus').length,0,'an external owner cannot be focused here');
+  ui.terms.push({address:'t1',state:'live',pid:99,foreground:{name:'codex',pid:99,argv:['codex','resume',id]}});
+  click(); await job;
+  assert.deepEqual(fired('pane.focus'),[['pane.focus',{pane:'p1'}]],'switch to the existing owner instead of launching twice');
+  ui.terms.pop();
   delete index.running[id];
   assert.deepEqual(sent,[]);
   const retry = button().attrs.on_click;

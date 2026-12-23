@@ -9,7 +9,8 @@ import { MOD, KEY, SCHEDULES } from '../profile.mjs';
 import { homeSection, projectFolder, sessionLead, sessionName, agentName, RANK, canon, rootOf, placeOf } from '../model.mjs';
 import { arrange, activityGroups } from './tree.mjs';
 import { projectsOf, homesOf } from '../sessions/history.mjs';
-import { readIndex, terminalDetail } from '../sessions/local.js';
+import { readIndex, localDetails, sessionOptions } from '../sessions/local.js';
+import { resolveSessions } from '../sessions/identity.mjs';
 import { openSession } from '../sessions/launch.mjs';
 import { clearImport } from '../dialogs/selection.mjs';
 import { config, save, SORTS, projectFolders, mark, shareMap } from '../preferences.js';
@@ -27,7 +28,9 @@ import { sectionRows, archivedRows } from './sections.js';
 import { renderRail } from './rail.js';
 
 
-// Match only the last failed command followed by the same empty prompt. Never replay screen text.
+// zsh can add a Git segment after cd. Anything typed after that segment is still a draft.
+const promptBase = text => text.replace(/ +git:\([^\s()]+\)(?: ✗)?$/, '');
+
 function failedResume(k, index) {
   if (!index || !k?.pid || !k.created_ms || k.state !== 'live' || k.status || k.keep === false ||
       k.address.includes('/') || k.address !== focused()?.terminal || deskPage() !== 'work-body' ||
@@ -43,9 +46,10 @@ function failedResume(k, index) {
     if (!row.wrapped) lines.push('');
   }
   const [command, error, prompt] = lines.filter(Boolean).slice(-3);
-  if (!prompt || !error?.startsWith('Error:') || !command?.startsWith(prompt + ' ')) return;
-  const id = command.slice(prompt.length).trimStart().match(/^(?:cd -- '.*' && )?codex --no-daemon resume ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/)?.[1];
-  return id && index.sessions.find(s => s.kind === 'codex' && s.id === id && s.cwd === canon(k.foreground.cwd || k.cwd, index.links));
+  if (!prompt || !error?.startsWith('Error:')) return;
+  const match = command.match(/^(.+?) +(?:cd -- '.*' && )?codex --no-daemon resume ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/);
+  if (!match || promptBase(match[1]) !== promptBase(prompt)) return;
+  return index.sessions.find(s => s.kind === 'codex' && s.id === match[2] && s.cwd === canon(k.foreground.cwd || k.cwd, index.links));
 }
 
 export class ProjectHome {
@@ -233,10 +237,16 @@ export default class Sidebar extends Workspaces {
     cx.spawn(async cx => {
       try {
         const index = await readIndex('resolve');
-        const live = await terminalDetail(shell.address);
-        if (live.address !== shell.address || live.pid !== shell.pid || live.created_ms !== shell.created_ms ||
-            failedResume(live, index)?.id !== session.id || index.running[session.id] || this.sessions.here[session.id]) {
-          notify({title:'Resume skipped',body:'Check the active shell and whether the session is already open.',level:'warning'});
+        const { details, missing } = await localDetails(shell.address);
+        const live = details.find(k => k.address === shell.address);
+        const { here, ambiguous } = resolveSessions(index.running, details, index.sessions, sessionOptions(index));
+        const pane = panes().find(p => p.terminal && p.terminal === here[session.id]);
+        if (live?.pid !== shell.pid || live.created_ms !== shell.created_ms || failedResume(live, index)?.id !== session.id) {
+          notify({title:'Resume skipped',body:'The selected terminal or its input changed.',level:'warning'});
+        } else if (pane) {
+          focus(pane, cx);
+        } else if (missing.size || ambiguous.has(session.id) || index.running[session.id]) {
+          notify({title:'Resume skipped',body:'Could not confirm the session is closed. Check other terminals and apps.',level:'warning'});
         } else {
           const result = await hc(['send', shell.address, 'codex --no-daemon resume ' + session.id]);
           if (result.code !== 0) throw new Error();
