@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { loadMod } from './herdr.mjs';
+import { AGY_ARGS, CLAUDE_ARGS } from '../mods/codexy-resume/profile.mjs';
+import { replacementCommand } from '../mods/codexy-resume/policy.mjs';
 import test from 'node:test';
 
 const one = 'a0000000-0000-4000-8000-000000000001';
@@ -375,4 +377,16 @@ test('an application that starts while saving the claim receives no shell comman
   await resume.tick();
   await resume.tick();
   assert.deepEqual(sent,[]);
+});
+
+test('recovery commands honor AGY and Claude profile arguments without affecting Codex or Pi', t => {
+  const s = shell('t1', 80);
+  assert.equal(replacementCommand(s, { kind: 'agy', pid: 42, sid: one, cwd }), cd + 'agy --conversation ' + one);
+  AGY_ARGS.push('--dangerously-skip-permissions');
+  CLAUDE_ARGS.push('--permission-mode', 'plan');
+  t.after(() => { AGY_ARGS.splice(-1); CLAUDE_ARGS.splice(-2); });
+  assert.equal(replacementCommand(s, { kind: 'agy', pid: 42, sid: one, cwd }), cd + 'agy --dangerously-skip-permissions --conversation ' + one);
+  assert.equal(replacementCommand(s, { kind: 'claude', pid: 42, sid: one, cwd }), cd + 'claude --permission-mode plan --resume ' + one);
+  assert.equal(replacementCommand(s, { kind: 'codex', pid: 42, sid: one, cwd, verified: true }), cd + 'codex --no-daemon resume ' + one);
+  assert.equal(replacementCommand(s, { kind: 'pi', pid: 42, sid: one, cwd }), cd + 'pi --session ' + one);
 });

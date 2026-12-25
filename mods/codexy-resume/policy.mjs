@@ -1,11 +1,12 @@
-import { CLAUDE_ARGS } from './profile.mjs';
+import { CLAUDE_ARGS, AGY_ARGS } from './profile.mjs';
 
 const commands = {
   agy: ['agy', '--conversation'],
-  claude: ['claude', ...CLAUDE_ARGS, '--resume'],
+  claude: ['claude', '--resume'],
   codex: ['codex', '--no-daemon', 'resume'],
   pi: ['pi', '--session'],
 };
+const profileArgs = { agy: AGY_ARGS, claude: CLAUDE_ARGS };
 const base = word => String(word ?? '').split('/').pop();
 const shells = new Set(['zsh', 'bash', 'fish', 'sh', '-zsh', '-bash']);
 export const isShell = t => shells.has(t.foreground?.name);
@@ -39,7 +40,8 @@ export function replacementCommand(t, rec) {
   if ((kind === 'codex' || rec.created_ms != null) && rec.created_ms !== t.created_ms) return;
   if (cwd != null && (typeof cwd !== 'string' || !cwd.startsWith('/') || /\p{Cc}/u.test(cwd))) return;
   const cd = cwd ? `cd -- '${cwd.replace(/'/g, "'\\''")}' && ` : '';
-  return cd + [...commands[kind], sid].join(' ');
+  const [exe, ...rest] = commands[kind];
+  return cd + [exe, ...(profileArgs[kind] ?? []), ...rest, sid].join(' ');
 }
 
 export function sameShell(t, live) {

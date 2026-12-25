@@ -10,7 +10,7 @@ import {
   agentName, kidStatus, subTree, topStatus, duration, RANK, canon,
   rootOf, placeOf,
 } from '../mods/codexy-projects/model.mjs';
-import { KEY, CLAUDE_ARGS } from '../mods/codexy-projects/profile.mjs';
+import { KEY, CLAUDE_ARGS, AGY_ARGS } from '../mods/codexy-projects/profile.mjs';
 import { homesOf, keepClosed, withHistory } from '../mods/codexy-projects/sessions/history.mjs';
 import { resolveSessions } from '../mods/codexy-projects/sessions/identity.mjs';
 import {
@@ -64,8 +64,11 @@ test('Roll up descendants, pins and held completion when ranking sessions', () =
   assert.equal(agentName({ title:'/repo/path', program:{name:'Codex',key:'codex'}, address:'t1' }), 'Codex');
   assert.equal(agentName({ title:'', address:'t9' }), 't9');
   const agy = { address:'t9', title:'t9', program:{ name:'Antigravity', key:'antigravity' }, sessionTitle:'Review @mentions' };
+  const resumedTitle = "cd -- '/Volumes/Storage/Code/PlayGround' && agy --conversation ";
   assert.equal(agentName(agy), 'Review @mentions', 'an AGY pane in a split or pinned row uses the matched session');
-  assert.equal(agentName({...agy, title:'Live name'}), 'Live name');
+  assert.equal(agentName({...agy, title:resumedTitle}), 'Review @mentions', 'matched AGY session title beats stale shell command titles');
+  assert.equal(sessionName({id:'t1',named:true,name:'Antigravity'}, [{tab:'t1',terminal:'t9',program:agy.program,title:resumedTitle,sessionTitle:'Review @mentions'}]), 'Review @mentions');
+  assert.equal(agentName({...agy, sessionTitle:undefined, title:'Live name'}), 'Live name');
   assert.equal(agentName({...agy, pane_name:'Custom name'}), 'Custom name');
   const listed = new Map([['p1','working']]);
   assert.equal(kidStatus({address:'k',status:'error'}, listed), 'blocked', 'a sub-agent error counts as blocked');
@@ -209,6 +212,21 @@ test('Claude history and direct opens share the profile without losing existing 
   assert.equal(managed(['claude','--permission-mode','default','--resume',s.id]),null);
   assert.deepEqual(resumeArgv({...s,kind:'codex'}),['codex','resume',s.id]);
   assert.equal(managed(['codex',...CLAUDE_ARGS,'resume',s.id]),null);
+
+  const agy = {id:'old',kind:'agy',cwd:'/repo',project:'/repo',title:'Saved AGY'};
+  const agyPlain = ['agy','--conversation',agy.id];
+  const agyConfigured = ['agy','--dangerously-skip-permissions','--conversation',agy.id];
+  assert.equal(managed(agyConfigured),null);
+  AGY_ARGS.push('--dangerously-skip-permissions');
+  t.after(() => AGY_ARGS.splice(-1));
+
+  const agyCmd = conversationArgs(agy,'space','tab');
+  assert.deepEqual(agyCmd.slice(agyCmd.indexOf('--')+1),agyConfigured);
+  assert.deepEqual(openSession(agy,{homes:new Map([[agy.project,'space']])}).commands.at(-1)[1].argv,agyConfigured);
+  assert.equal(managed(agyConfigured),agy.id);
+  assert.equal(managed(agyPlain),agy.id);
+  assert.deepEqual(resumeArgv({...agy,kind:'codex'}),['codex','resume',agy.id]);
+  assert.equal(managed(['codex',...AGY_ARGS,'resume',agy.id]),null);
 });
 
 test('Live agents stay reachable when their saved project is archived or no longer listed', () => {

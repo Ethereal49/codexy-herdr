@@ -1,9 +1,10 @@
-import { KEY, CLAUDE_ARGS } from '../profile.mjs';
+import { KEY, CLAUDE_ARGS, AGY_ARGS } from '../profile.mjs';
 import { placeOf } from '../model.mjs';
 import { resumeFlag } from './identity.mjs';
 import { projectsOf } from './history.mjs';
 
-export const resumeArgv = ({ kind, id }) => [kind, ...(kind === 'claude' ? CLAUDE_ARGS : []), resumeFlag[kind], id];
+const profileArgs = { claude: CLAUDE_ARGS, agy: AGY_ARGS };
+export const resumeArgv = ({ kind, id }) => [kind, ...(profileArgs[kind] ?? []), resumeFlag[kind], id];
 
 const slotName = (id, slot) => {
   const compact = id.replaceAll('-', '');

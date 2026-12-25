@@ -305,6 +305,11 @@ test('Project menu, status and AGY titles', async () => {
     await Promise.all(pending);
     assert.deepEqual(requests,[['agy-titles','123']]);
     assert(flat(byId(show(),'ag-t1')).includes('优化首页布局'));
+    ps[0].title = "cd -- '/repo' && agy --conversation ";
+    ui.list[0].title = ps[0].title;
+    assert(flat(byId(show(),'ag-t1')).includes('优化首页布局'),'matched AGY session title beats restored shell command title');
+    ps[0].title = 't1';
+    ui.list[0].title = 't1';
     toggleActivity();
     const row = byId(show(),'activity-agent-t1');
     assert(flat(row).includes('优化首页布局'));

@@ -29,10 +29,10 @@ export function sessionName(tab, ps) {
   const lead = sessionLead(tab, ps);
   if (lead?.linkedTitle) return lead.linkedTitle;
   if (tab.named && tab.name !== lead?.program?.name) return tab.name;
-  return lead?.name || (lead && telling(lead)) || lead?.sessionTitle || lead?.program?.name || `Session ${tab.index}`;
+  return lead?.name || lead?.sessionTitle || (lead && telling(lead)) || lead?.program?.name || `Session ${tab.index}`;
 }
 // One agent among several in a session: its own title, else its program.
-export const agentName = a => a.pane_name || telling(a) || a.sessionTitle || a.program?.name || a.address;
+export const agentName = a => a.pane_name || a.sessionTitle || telling(a) || a.program?.name || a.address;
 
 export function projectSection(config, row, rows) {
   const parent = row.tree && !config.membership[row.w.id]
