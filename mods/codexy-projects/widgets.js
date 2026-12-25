@@ -3,7 +3,7 @@ import { h_flex } from 'gpui-base';
 import { theme } from 'herdr';
 import { MOD } from './profile.mjs';
 
-export const icon = (name, size = 14) => svg(['activity', 'inbox', 'more', 'sort', 'unarchive'].includes(name) ? `mods/${MOD}/assets/${name}.svg` : `mods/workspace-chrome/${name}.svg`).size(size).flex_none();
+export const icon = (name, size = 14) => svg(['activity', 'copy', 'external', 'inbox', 'link', 'more', 'sort', 'unarchive'].includes(name) ? `mods/${MOD}/assets/${name}.svg` : `mods/workspace-chrome/${name}.svg`).size(size).flex_none();
 export const programIcon = (p, size, color) => !p?.icon ? null : p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).size(size).flex_none();
 export const STATUS_WORD = { blocked: 'need you', done: 'done', working: 'working', idle: 'idle' };
 export const HERE = 'Open in Herdr';

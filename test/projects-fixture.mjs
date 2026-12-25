@@ -68,7 +68,7 @@ export function workspace() {
     host.init({}, context);
     return host.page;
   }
-  const cx = {new:Cls=>new Cls(),focus_handle:()=>({focus(){}}),timer:{every(){},after(){}},spawn(){},notify(){},stop_propagation(){}};
+  const cx = {new:Cls=>new Cls(),focus_handle:()=>({focus(){}}),timer:{every(){},after(){}},spawn(){},sleep:()=>Promise.resolve(),notify(){},stop_propagation(){},write_to_clipboard:text=>calls.push(['clipboard',text])};
   const flat = node => typeof node === 'object' && node ? [node,...node.items.flatMap(flat)] : [node];
   const byId = (nodes, id) => nodes.find(n => n?.attrs?.id === id);
   const presence = row => flat(row).find(n => ['Open in Herdr', 'Open in another app'].includes(n?.attrs?.tooltip))?.attrs.tooltip;

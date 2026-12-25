@@ -38,4 +38,8 @@ export default class Projects extends View {
   render(cx) {
     return this.page.render(cx);
   }
+
+  close(cx) {
+    return this.page?.close?.(cx);
+  }
 }

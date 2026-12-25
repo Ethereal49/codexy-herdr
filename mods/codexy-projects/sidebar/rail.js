@@ -77,7 +77,7 @@ export function renderRail(view, t, tree, items, ps, overrides) {
           const tip = [path, tool?.key === 'antigravity' ? 'AGY' : tool?.name, title, STATUS_WORD[status]].filter(Boolean).join(' · ');
           rows.push(line('rail-' + (a?.address ?? pane.terminal)).pl(19).text_size(12)
             .tooltip(tip).accessibility_label(tip).when(active, el => el.bg(t.selected))
-            .on_mouse_down('right', () => SectionTabs.openMenu(tab.id, id))
+            .on_mouse_down('right', () => SectionTabs.openMenu(tab.id, id, a?.address ?? (ps.filter(p => p.tab === tab.id).length === 1 ? pane?.terminal : undefined)))
             .on_click((e,cx) => sessionClick(view, e,{title,address:a?.address ?? pane.terminal},()=>{
               if (a) focus(a, cx);
               else SectionTabs.select(tab.id);

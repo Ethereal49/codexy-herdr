@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { v_flex, h_flex, TextareaState, Textarea, ScrollHandle } from 'gpui-base';
-import { spaces, panes, terminals, hc, theme, run, props, closeOverlay } from 'herdr';
-import { MOD } from '../profile.mjs';
+import { spaces, panes, terminals, hc, theme, run, shared, setShared, props, closeOverlay } from 'herdr';
+import { MOD, KEY } from '../profile.mjs';
 import { resolveSessions } from '../sessions/identity.mjs';
 import { conversationSlot, managedId, conversationArgs, reporting } from '../sessions/launch.mjs';
 import { config, save } from '../preferences.js';
@@ -15,10 +15,12 @@ import SectionTabs from '../desk/tabs.js';
 export default class Conversation {
   init(p, cx) {
     const s = p.session;
+    this.resumeToken = p.resumeToken;
+    this.sessionKey = s ? `${s.kind}:${s.id}` : null;
     this.scroll = ScrollHandle.new();
     this.input = TextareaState.new({ placeholder: 'Message ' + KIND[s.kind].name + '…', rows: 2 });
     this.input.set_auto_grow(2, 5);
-    this.input.on('change', (_e, cx) => { this.queued = false; cx.notify(); });
+    this.input.on('change', (_e, cx) => { this.queued = false; this.syncResuming(); cx.notify(); });
     this.input.on('submit', (e, cx) => { if (!e.shift) this.submitTurn(p, cx); });
     this.input.focus();
     cx.spawn(async cx => {
@@ -29,10 +31,33 @@ export default class Conversation {
     });
     this.connect(p, cx);
   }
+  syncResuming() {
+    if (!this.resumeToken || !this.sessionKey) return;
+    const map = shared(KEY + '.resuming') ?? {};
+    const entry = map[this.sessionKey];
+    if (!entry || entry.token !== this.resumeToken) return;
+    map[this.sessionKey] = {
+      ...entry,
+      connecting: Boolean(this.connecting),
+      busy: Boolean(this.input.value() || this.sending || this.queued),
+    };
+    setShared(KEY + '.resuming', map);
+  }
+  clearResuming() {
+    if (!this.resumeToken || !this.sessionKey) return;
+    const map = shared(KEY + '.resuming') ?? {};
+    if (map[this.sessionKey]?.token !== this.resumeToken) return;
+    delete map[this.sessionKey];
+    setShared(KEY + '.resuming', map);
+  }
+  close() {
+    this.clearResuming();
+  }
   connect(p, cx) {
     if (this.connecting) return;
     const s = p.session;
     this.connecting = true;
+    this.syncResuming();
     this.warning = null;
     this.outside = false;
     this.target = null;
@@ -93,6 +118,7 @@ export default class Conversation {
         this.warning = 'Could not verify or start this session. Check the folder and CLI.';
       }
       this.connecting = false;
+      this.syncResuming();
       const queued = this.queued;
       this.queued = false;
       if (queued && this.owner) this.submitTurn(p, cx);
@@ -102,6 +128,7 @@ export default class Conversation {
   showTerminal(p) {
     const pane = this.target && panes().find(k => k.terminal === this.target);
     if (!pane) return;
+    this.clearResuming();
     SectionTabs.open(pane.tab);
     closeOverlay(p.overlay);
     leaveHome();
@@ -110,9 +137,10 @@ export default class Conversation {
   submitTurn(p, cx) {
     const draft = this.input.value();
     if (this.sending || !draft.trim()) return;
-    if (this.connecting) { this.queued = true; cx.notify(); return; }
+    if (this.connecting) { this.queued = true; this.syncResuming(); cx.notify(); return; }
     if (!this.owner || this.warning) return;
     this.sending = true;
+    this.syncResuming();
     cx.spawn(async cx => {
       try {
         const k = await currentTarget(this.target, p.session.id);
@@ -129,6 +157,7 @@ export default class Conversation {
         this.warning = 'Delivery unconfirmed. Check the terminal before resending.';
       }
       this.sending = false;
+      this.syncResuming();
       cx.notify();
     });
   }
@@ -146,7 +175,7 @@ export default class Conversation {
         .child(programIcon(kind, 18, t.foreground))
         .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().tooltip(s.title).child(s.title))
         .child(div().flex_none().text_color(t.muted).text_size(12).child(kind.name))
-        .child(toolButton('close-chat', 'x', () => closeOverlay(p.overlay), 'Close (Esc)')))
+        .child(toolButton('close-chat', 'x', () => { this.clearResuming(); closeOverlay(p.overlay); }, 'Close (Esc)')))
       .child(v_flex().id('turns').flex_1().min_h(0).border_t(1).border_color(t.border).pt(8).pr(10).overflow_y_scrollbar().track_scroll(this.scroll)
         .when(!this.messages?.length, el => el.child(div().py(18).text_color(t.muted).child(!this.messages ? 'Loading messages…' : 'No local preview. Open the terminal for the full conversation.')))
         .children((this.messages ?? []).map(({ role, text }) => v_flex().flex_none().gap(5).py(10).px(12).my(4).rounded(10)

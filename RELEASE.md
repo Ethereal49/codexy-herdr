@@ -35,6 +35,16 @@ Use a disposable user profile. Set separate `HOME`, `HERDR_APP_HOME`, `HC_SESSIO
 ## Check behavior
 
 - **Sessions.** Use the [recipe checks](RECIPE.md#done-when) for import, same-title threads, switches, tab visibility, section moves, close and reopen. Restart only the disposable core and window. Check the actual ID, directory and editor contents for each agent.
+- **Session links & URL handler (macOS).** Verify **Copy link**, **Copy session ID** and **Copy Codex link** from `tab-menu` and `past-menu`. Test the URL handler build in a temporary directory without touching `~/Applications` or LaunchServices:
+
+  ```sh
+  tmp=$(mktemp -d)
+  python3 -I tools/herdr-url-handler/install_handler.py --no-register --app-dir "$tmp"
+  python3 -I tools/herdr-url-handler/install_handler.py --uninstall --no-register --app-dir "$tmp"
+  rm -rf "$tmp"
+  ```
+
+  Verify `dispatch.py --no-activate` against an isolated `HERDR_APP_HOME` before registering `~/Applications/Herdr URL Handler.app`.
 - **Workspace.** Check Home, the compact rail, Activity, back/forward, preview and unread markers. Read a sample PR and its patch. Open a text file, a table and a local thumbnail.
 - **Schedules page.** Open it from the sidebar and with **Shift+Cmd+S**. Check narrow and wide layouts, search, status, agent and source filters. Click the orange count. Check that the filtered list has one row per affected task. Check **Overview** and **Runs** for times, targets and output. A timestamp alone must not imply success.
 - **Delivery.** Use disposable sessions and recording CLI substitutes for Codex, Claude Code, AGY and Pi. Check both destinations, exact IDs, folders, model and effort. Verify the precheck pass, nonzero exit, timeout and manual bypass. Test catch-up inside and outside its window. Restart after a claim. Verify receipt recovery, no duplicate delivery, no terminal input and no transcript in the task file.

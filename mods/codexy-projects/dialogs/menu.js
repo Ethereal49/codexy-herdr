@@ -1,9 +1,10 @@
 import { div } from 'gpui-kit';
 import { v_flex, h_flex, InputState, Input } from 'gpui-base';
-import { spaces, panes, agents, knownAgents, exec, theme, run, shared, props, openOverlay, closeOverlay } from 'herdr';
+import { spaces, panes, agents, knownAgents, exec, theme, run, shared, props, openOverlay, closeOverlay, notify } from 'herdr';
 import { MOD, KEY } from '../profile.mjs';
 import { sectionFor, removeSection, projectFolder, sessionLead, placeOf } from '../model.mjs';
 import { openProject } from '../sessions/launch.mjs';
+import { linksForPast, linksForTab } from '../sessions/links.mjs';
 import { config, save, SORTS, mark, pinSaved, homeName } from '../preferences.js';
 import { icon, programIcon, stop, dialogButton } from '../widgets.js';
 import { popup, nameDialog, importDialog, worktreeDialog, start } from './open.js';
@@ -58,7 +59,8 @@ export default class Menu {
   render() {
     const p = props(), t = theme(), c = config();
     this.menuItems = [];
-    const done = fn => () => { closeOverlay(p.overlay); fn(); };
+    const done = fn => (e, cx) => { closeOverlay(p.overlay); fn(e, cx); };
+    const copyAction = (text, title) => done((_e, cx) => { cx.write_to_clipboard(text); notify({ title }); });
     const line = () => div().mx(7).my(4).h(1).bg(t.border);
     const heading = text => div().px(8).pt(4).pb(6).text_size(11).text_color(t.dim).child(text);
     const item = (id, text, action, glyph, checked = false) => {
@@ -96,13 +98,30 @@ export default class Menu {
         .child(item('workspace-settings','Settings',done(()=>run('app.settings')),'settings'));
     }
     if (p.mode === 'past-menu' || p.mode === 'tab-menu') {
-      const past = p.mode === 'past-menu', target = p.target;
+      const past = p.mode === 'past-menu', target = p.target, ps = panes();
       const tab = !past && spaces().flatMap(s=>s.tabs).find(x=>x.id===target.id);
-      const address = target?.address ?? (tab && sessionLead(tab,panes())?.terminal);
-      const key = past ? p.id : shared(KEY+'.sessions')?.[address] ?? address;
+      const address = target?.address ?? (tab && sessionLead(tab,ps)?.terminal);
+      const sessionOf = shared(KEY+'.sessions') ?? {}, sessionKinds = shared(KEY+'.sessionKinds') ?? {};
+      const markAddress = target?.address ?? (tab && (ps.find(p => p.tab === tab.id && p.terminal && sessionOf[p.terminal])?.terminal ?? sessionLead(tab, ps)?.terminal));
+      const key = past ? p.id : sessionOf[markAddress] ?? markAddress;
+      const links = past
+        ? linksForPast({ kind: p.kind, id: p.id })
+        : linksForTab({ tab, target, panes: ps, sessionOf, sessionKinds });
+      const appendCopyItems = () => {
+        if (!links.herdr && !links.sessionId && !links.native) return;
+        root.child(line());
+        if (links.herdr) root.child(item('copy-link', 'Copy link', copyAction(links.herdr, 'Session link copied'), 'link'));
+        if (links.sessionId) root.child(item('copy-session-id', 'Copy session ID', copyAction(links.sessionId, 'Session ID copied'), 'copy'));
+        if (links.native) root.child(item('copy-native-link', links.native.label, copyAction(links.native.url, links.native.title), 'external'));
+      };
       root.child(item('preview-session','Preview   ⌥ click',done(()=>run(MOD + '.preview-'+(past?'past-'+p.id:target.address && agents().some(a=>a.address===address)?'address-'+address:target.id))),'panel-right'));
       if (key) root.child(item('mark-session',c.unread?.[key]?'Mark as read':'Mark as unread',done(()=>mark(key,!c.unread?.[key])),'circle-check'));
-      if (past) return root.child(item('pin-session',p.pinned?'Unpin':'Pin to the top',done(()=>pinSaved(p)),p.pinned?'pin-off':'pin'));
+      if (past) {
+        root.child(item('pin-session',p.pinned?'Unpin':'Pin to the top',done(()=>pinSaved(p)),p.pinned?'pin-off':'pin'));
+        appendCopyItems();
+        return root;
+      }
+      appendCopyItems();
       return SectionTabs.sessionMenu(target,{root:root.child(line()),item,line,done});
     }
     if (p.mode === 'new-session') {

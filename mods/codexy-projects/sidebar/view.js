@@ -2,7 +2,7 @@ import { div } from 'gpui-kit';
 import { v_flex, h_flex } from 'gpui-base';
 import {
   spaces, panes, agents, terminals, focused, setAgentOrder, readTextFile,
-  appHome, theme, run, shared, openOverlay, pickFolder, notify,
+  appHome, theme, run, shared, setShared, openOverlay, closeOverlay, pickFolder, notify,
   layout, nextCommand, props, machines, terminalRows, hc,
 } from 'herdr';
 import { MOD, KEY, SCHEDULES } from '../profile.mjs';
@@ -10,13 +10,14 @@ import { homeSection, projectFolder, sessionLead, sessionName, agentName, RANK, 
 import { arrange, activityGroups } from './tree.mjs';
 import { projectsOf, homesOf } from '../sessions/history.mjs';
 import { readIndex, localDetails, sessionOptions } from '../sessions/local.js';
-import { resolveSessions } from '../sessions/identity.mjs';
-import { openSession } from '../sessions/launch.mjs';
+import { resolveSessions, terminalKind, agentKind } from '../sessions/identity.mjs';
+import { openSession, managedId } from '../sessions/launch.mjs';
+import { decodeLinkCommand } from '../sessions/links.mjs';
 import { clearImport } from '../dialogs/selection.mjs';
 import { config, save, SORTS, projectFolders, mark, shareMap } from '../preferences.js';
 import { dialogButton, STATUS_WORD, icon, toolButton, statusBadge } from '../widgets.js';
 import { recordPulse } from '../desk/pulse.js';
-import SectionTabs, { focus, isProjectPage, addProjectPage } from '../desk/tabs.js';
+import SectionTabs, { focus, peek, isProjectPage, addProjectPage } from '../desk/tabs.js';
 import { deskPage, openInbox, openSchedules, toggleHome, sidebarWidth, toggleSidebar, toggleActivity } from '../desk/pages.js';
 import { AgentTitles } from '../sessions/titles.js';
 import { popup, nameDialog, importDialog, addFolder, addProject, newSession, openPreview } from '../dialogs/open.js';
@@ -86,6 +87,8 @@ export default class Sidebar extends Workspaces {
   }
   init(p, cx) {
     super.init(p, cx);
+    setShared(KEY + '.resuming', {});
+    this.resumeSeq = 0;
     this.titles = new AgentTitles();
     const c = config(), ps = panes();
     for (const s of spaces()) c.folders[s.id] ??= projectFolder(s, ps);
@@ -103,6 +106,10 @@ export default class Sidebar extends Workspaces {
         const command = await nextCommand();
         if (command === 'home') toggleHome();
         else if (command.startsWith('pr-thread-')) this.openThread(command.slice(10), cx);
+        else if (command.startsWith('open-')) {
+          const target = decodeLinkCommand(command);
+          if (target) this.openLink(target, cx);
+        }
         else if (command === 'add-project') addProject(homeSection(config()), this.sessions.index);
         else if (command === 'restore') {
           const name = SectionTabs.restoreLast(config(), this.sessions.sessionPanes());
@@ -267,11 +274,138 @@ export default class Sidebar extends Workspaces {
     else if (session) this.resume(session);
     else notify({title:'Session not found', body:'Import the linked Codex session first.', level:'error'});
   }
+  machineReady(machine = null) {
+    const entry = machines().find(m => (machine ? m.name === machine : !m.name));
+    return machine ? Boolean(entry && entry.layout !== 'loading') : entry?.layout === 'ready';
+  }
+  async waitForMachineReady(machine, seq, cx) {
+    const deadline = Date.now() + 5000;
+    for (let step = 0; step < 34 && !this.machineReady(machine); step++) {
+      if (seq !== this.linkSeq) return false;
+      if (Date.now() >= deadline) break;
+      await (cx.sleep ? cx.sleep(150) : Promise.resolve());
+    }
+    return seq === this.linkSeq;
+  }
+  openTabLink(id) {
+    const ps = panes();
+    const tab = spaces().flatMap(s => s.tabs).find(t => t.id === id && !isProjectPage(t, ps));
+    if (tab) SectionTabs.select(tab.id);
+    else notify({ title: 'Session not found', body: 'That tab is no longer open.', level: 'error' });
+  }
+  openTerminalLink(address, cx) {
+    const pane = panes().find(p => p.terminal === address);
+    if (pane) focus(pane, cx);
+    else if (terminals().some(k => k.address === address && k.state === 'live')) peek(address);
+    else notify({ title: 'Terminal not found', body: 'That terminal is no longer open.', level: 'error' });
+  }
+  tryOpenSession(kind, id, cx, { allowResume = true } = {}) {
+    const exact = this.sessions.index?.sessions.find(s => s.kind === kind && s.id === id);
+    const other = !exact && this.sessions.index?.sessions.find(s => s.id === id);
+    if (other) return 'mismatch';
+    const ps = panes(), terms = terminals();
+    const addr = this.sessions.here[id];
+    const managedTerm = terms.find(k => !k.address.includes('/') && k.state === 'live' &&
+      !this.sessions.sessionOf[k.address] && !this.sessions.checkedSessions?.has(k.address) &&
+      managedId(k) === id);
+    const pane = (addr && ps.find(p => p.terminal === addr))
+      ?? (managedTerm && ps.find(p => p.terminal === managedTerm.address));
+    if (pane) {
+      const term = terms.find(k => k.address === pane.terminal);
+      const liveKind = exact?.kind ?? (term ? terminalKind(term) : null) ?? agentKind(pane.program?.key);
+      if (liveKind && liveKind !== kind) return 'mismatch';
+      const key = `${kind}:${id}`;
+      const resuming = shared(KEY + '.resuming') ?? {};
+      const entry = resuming[key];
+      if (entry) {
+        if (entry.connecting || entry.busy) return 'opened';
+        if (entry.overlay) {
+          closeOverlay(entry.overlay);
+          delete resuming[key];
+          setShared(KEY + '.resuming', resuming);
+        }
+      }
+      focus(pane, cx);
+      return 'opened';
+    }
+    if (exact) {
+      if (!allowResume) return 'miss';
+      const active = shared(KEY + '.resuming')?.[`${kind}:${id}`];
+      if (active?.connecting && Date.now() - active.at < 35000) return 'opened';
+      this.resume(exact);
+      return 'opened';
+    }
+    return 'miss';
+  }
+  openLink(target, cx) {
+    const seq = (this.linkSeq = (this.linkSeq ?? 0) + 1);
+    if (target.type === 'tab') {
+      const machine = target.id.includes('/') ? target.id.split('/')[0] : null;
+      if (this.machineReady(machine)) { this.openTabLink(target.id); return; }
+      cx.spawn(async cx => {
+        if (!await this.waitForMachineReady(machine, seq, cx)) return;
+        this.openTabLink(target.id);
+        cx.notify();
+      });
+      return;
+    }
+    if (target.type === 'terminal') {
+      const machine = target.address.includes('/') ? target.address.split('/')[0] : null;
+      if (this.machineReady(machine)) { this.openTerminalLink(target.address, cx); return; }
+      cx.spawn(async cx => {
+        if (!await this.waitForMachineReady(machine, seq, cx)) return;
+        this.openTerminalLink(target.address, cx);
+        cx.notify();
+      });
+      return;
+    }
+    if (target.type !== 'session') return;
+    if (this.machineReady(null)) {
+      const initial = this.tryOpenSession(target.kind, target.id, cx, { allowResume: Boolean(this.sessions.checkedSessions) });
+      if (initial === 'opened') return;
+      if (initial === 'mismatch') {
+        notify({ title: 'Session not found', body: 'The linked session has a different agent type.', level: 'error' });
+        return;
+      }
+    }
+    cx.spawn(async cx => {
+      if (!await this.waitForMachineReady(null, seq, cx)) return;
+      try {
+        const index = await readIndex('resolve');
+        if (seq !== this.linkSeq) return;
+        await this.sessions.readRunning(index.running, false, index);
+        if (seq !== this.linkSeq) return;
+      } catch (e) {
+        console.log(`${MOD}: link lookup failed: ${e}`);
+        if (seq !== this.linkSeq) return;
+        notify({ title: 'Could not open session link', body: 'Could not check local sessions. Try again.', level: 'error' });
+        cx.notify();
+        return;
+      }
+      const result = this.tryOpenSession(target.kind, target.id, cx);
+      if (result === 'mismatch') {
+        notify({ title: 'Session not found', body: 'The linked session has a different agent type.', level: 'error' });
+      } else if (result !== 'opened') {
+        notify({ title: 'Session not found', body: 'That session is no longer available.', level: 'error' });
+      }
+      cx.notify();
+    });
+  }
   resume(s) {
     const c = config();
     const spec = openSession(s, { config:c, index:this.sessions.index, homes:homesOf(this.ordered(), this.sessions.index, projectFolders(), c) });
-    openOverlay({ mod: MOD, kind: 'dialog', modal: true, width: 760, height: 600,
-      props: { mode: 'conversation', session: s, spec } });
+    const key = `${s.kind}:${s.id}`;
+    const token = `${Date.now()}-${++this.resumeSeq}`;
+    const resuming = shared(KEY + '.resuming') ?? {};
+    resuming[key] = { token, overlay: null, connecting: true, at: Date.now() };
+    setShared(KEY + '.resuming', resuming);
+    const overlay = openOverlay({ mod: MOD, kind: 'dialog', modal: true, width: 760, height: 600,
+      props: { mode: 'conversation', session: s, spec, resumeToken: token } });
+    const latest = shared(KEY + '.resuming') ?? {};
+    if (latest[key]?.token === token) {
+      latest[key] = { ...latest[key], overlay };
+      setShared(KEY + '.resuming', latest);
+    }
   }
   // New projects get their section when they appear: the space comes after the command returns.
   // While a project is open its membership decides; its place remembers that after it closes.
@@ -421,6 +555,18 @@ export default class Sidebar extends Workspaces {
     }
     shareMap('tabSections', overrides);
     shareMap('sessions', this.sessions.sessionOf);
+    const byTerminal = new Map(terms.map(k => [k.address, k]));
+    const paneByTerminal = new Map(raw.filter(p => p.terminal).map(p => [p.terminal, p]));
+    const sessionById = new Map((this.sessions.index?.sessions ?? []).map(s => [s.id, s]));
+    const sessionKinds = {};
+    for (const [address, id] of Object.entries(this.sessions.sessionOf)) {
+      const term = byTerminal.get(address);
+      const kind = sessionById.get(id)?.kind
+        ?? (term ? terminalKind(term) : null)
+        ?? agentKind(paneByTerminal.get(address)?.program?.key);
+      if (kind) sessionKinds[address] = kind;
+    }
+    shareMap('sessionKinds', sessionKinds);
     const width = sidebarWidth(layout());
     this.unread = c.unread;
     const current = focused()?.pane;
@@ -433,7 +579,7 @@ export default class Sidebar extends Workspaces {
 
     const { keyOf, items } = tree;
     if (width < 160) return renderRail(this, t, tree, items, ps, overrides);
-    const byTerminal = new Map(terms.map(k => [k.address, k])), lead = new Map(ps.map(p => [p.tab, p.terminal]));
+    const lead = new Map(ps.map(p => [p.tab, p.terminal]));
     const at = ({ tab, agents }, saved) => {
       const k = byTerminal.get(agents[0]?.a.address ?? lead.get(tab.id));
       if (saved && k?.turn === 0 && agents[0]?.a.status === 'idle') return saved.at;

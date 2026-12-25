@@ -36,7 +36,7 @@ function unreadDot(view, t, address) {
     ? div().size(7).rounded(4).flex_none().bg(t.accent).tooltip('Marked unread') : null;
 }
 function pastMenu(s) {
-  popup({mode:'past-menu', id:s.id, pinned:!!s.pinned});
+  popup({mode:'past-menu', id:s.id, kind:s.kind, pinned:!!s.pinned});
 }
 function hoverTools(view, id, menu, a, past) {
   const tools = [];
@@ -126,13 +126,14 @@ export function sectionSession(view, t, section, { key, live, past }, ctx) {
 }
 export function sessionLines(view, t, s, session, depth, ctx, hold) {
   const { tab, agents: mine } = session, ps = ctx.ps, selected = s.active && tab.active;
-  const menu = () => SectionTabs.openMenu(tab.id, s.id, mine[0]?.a.address);
+  // A tab Herdr knows no agent for can still show a Claude session whose status only Claude has.
+  const shown = ps.find(p => p.tab === tab.id && p.terminal && view.sessions.sessionOf?.[p.terminal]);
+  const menuAddress = mine.length === 1 ? mine[0].a.address : mine.length === 0 ? shown?.terminal : undefined;
+  const menu = () => SectionTabs.openMenu(tab.id, s.id, menuAddress);
   const x = 24 + depth;
   if (mine.length === 1) return agentRow(view, t, mine[0], { ...ctx, x, name: sessionName(tab, ps), selected, menu, hold });
   const title = mine.length > 1 ? (tab.named ? tab.name : `Session ${tab.index}`) : sessionName(tab, ps);
   const lead = ps.find(p => p.tab === tab.id && p.terminal !== null)?.program;
-  // A tab Herdr knows no agent for can still show a Claude session whose status only Claude has.
-  const shown = ps.find(p => p.tab === tab.id && p.terminal && view.sessions.sessionOf?.[p.terminal]);
   const bg = mine.length === 0 && shown ? view.sessions.states?.[view.sessions.sessionOf[shown.terminal]] : null;
   // Attached, Herdr only knows the pane's program; the store knows which one it really is.
   const kind = view.sessions.attachedProgram(shown);
@@ -246,8 +247,9 @@ export function activityRows(view, t, groups, ctx) {
       const detail = past ? (elsewhere ? 'Open elsewhere' : '') : STATUS_WORD[own];
       const tip = [title, tool, project, detail, at ? `${duration(ctx.now - at)} ago` : ''].filter(Boolean).join(' · ');
       const address = a?.address ?? pane?.terminal;
+      const menuAddress = a ? a.address : (!past && ctx.ps.filter(p => p.tab === tab.id).length > 1 ? undefined : pane?.terminal);
       const dot = unreadDot(view, t,past?.id ?? address);
-      const menu = () => past ? pastMenu(past) : SectionTabs.openMenu(a?.tab ?? tab.id,a?.space ?? space.id,address);
+      const menu = () => past ? pastMenu(past) : SectionTabs.openMenu(a?.tab ?? tab.id,a?.space ?? space.id,menuAddress);
       const key = 'activity-'+id, hovered = view.pointer.hovered===key;
       const row = hoverable(view.pointer, h_flex(),key).id(key).h(30).px(8).gap(7).flex_none().rounded(7).items_center().cursor_pointer().tooltip(tip)
         .on_mouse_down('right',menu)

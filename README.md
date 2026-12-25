@@ -34,6 +34,7 @@ A **green dot** on the tool icon means open in Herdr, even if the agent is idle.
 | --- | --- |
 | Click a session | Focus its terminal or resume its saved conversation. Opening it again selects the same tab. |
 | Option-click | Preview messages, an AGY summary or terminal output without resuming or marking the session read. Esc dismisses the preview. |
+| Right-click a session → **Copy link** / **Copy session ID** / **Copy Codex link** | Copy a `herdr://` deep link for any live or saved session, the matched local agent UUID (`codex`, `claude`, `agy` or `pi`) or `codex://threads/<uuid>` for Codex threads. Multi-pane parent rows copy `herdr://tab/<tabId>`. |
 | Right-click a tab → **Pin tab** | Keep a compact tab just after **Home**. Hover for the full title and project. **Unpin tab** returns it to the regular order. Sidebar pins are separate. |
 | Drag a tab | A vertical line marks the new position within the same group. Release to move the tab. |
 | Click **×** or right-click → **Hide from tab bar** | Hide the tab without stopping its terminal. Open **⌄** and scroll to **Hidden from tab bar → Show**, click the sidebar row or press **Shift+Cmd+T** to restore the last hidden tab. |
@@ -60,6 +61,16 @@ If the core replaces a kept terminal with a new local shell, the layout resumes 
 If Codex times out during recovery, select the failed terminal and leave the shell prompt empty. Click **Retry resume** below **New session**. Herdr switches to the same thread if it's already open in another pane. Otherwise, it retries in the original terminal after checking the thread ID and folder.
 
 After 30 minutes in the background, Herdr can release a dedicated resume terminal with a visibly empty, idle prompt. The saved row stays. This excludes manually opened terminals, pending approvals, pins, unread results and sessions with live sub-agents.
+
+### Open `herdr://` links on macOS
+
+Install the optional local URL handler to open `herdr://session/<kind>/<uuid>`, `herdr://tab/<tabId>` and `herdr://terminal/<address>` links from other apps or `open "herdr://..."`:
+
+```sh
+python3 -I tools/herdr-url-handler/install_handler.py
+```
+
+The installer compiles a background helper app into `~/Applications/Herdr URL Handler.app` (requires Xcode Command Line Tools / `swiftc`) and registers the `herdr://` scheme. It discovers whichever compatible Projects mod is active in the current Herdr layout, focuses live sessions (restoring hidden tabs and leaving Home, PR Inbox or Schedules) and resumes saved sessions. Run `python3 -I tools/herdr-url-handler/install_handler.py --uninstall` to unregister and remove it.
 
 ## Check progress and files
 
